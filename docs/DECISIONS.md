@@ -88,6 +88,21 @@ Defense prep. For each decision: what we chose, why, what we rejected, where it 
 - Rejected: admin or root keys (one mistake or one bad tool can do anything). AWS MCP with write access. Many skills at once (several sources report token burn and runaway runs).
 - Fails when: the agent deploys something billable. Handling: it asks before deploy, remove and delete. Budget alert. Access key deleted after submission.
 
+## 17. M2b upload UI + e2e notes (differed from plan)
+- `make e2e` converts `data/users.csv` (7 cols, has `name`) to the 6-col
+  presign contract in the recipe (drop `name`, reorder, lowercase
+  employment). Why: ingest `_validate` takes exactly 6 cols and derives
+  `name` from the email local-part; converting in make avoids touching the
+  Lambdas (no redeploy). Revisit when M2b sends a real `name` column.
+- `ui`/`e2e` are `.PHONY`: the `ui/` directory now exists, so bare targets
+  would no-op without it.
+- S3 upload builds curl argv exactly (python subprocess), not shell `eval`:
+  eval mangled a presigned field and the first live run got S3 403.
+- Notify failure is isolated, not DLQ'd: with the placeholder webhook URL,
+  notify raises and async-retries while ingest stays `loaded` and IngestDlq
+  stays empty (the DLQ is ingest's `onFailure` only; notify has no failure
+  destination, so its retries exhaust and drop).
+
 ## Defense questions to rehearse
 
 1. Why not upload through API Gateway?
