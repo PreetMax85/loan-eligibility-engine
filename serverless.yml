@@ -1,0 +1,63 @@
+# Why: all AWS resources go through this one stack (AGENTS.md). No Lambdas yet (M2).
+service: loan-eligibility-engine
+frameworkVersion: '3'
+useDotenv: true
+
+provider:
+  name: aws
+  runtime: python3.12 # default for the M2 Lambdas
+  stage: dev
+  region: ap-south-1
+  profile: loan-engine # local deploy profile only; nothing deployed reads it
+
+resources:
+  Resources:
+    DbSubnetGroup:
+      Type: AWS::RDS::DBSubnetGroup
+      Properties:
+        DBSubnetGroupDescription: Default VPC subnets for loan RDS
+        SubnetIds:
+          - subnet-01191b47e21230250 # default VPC, ap-south-1a
+          - subnet-01743ea2e354b4a44 # default VPC, ap-south-1b
+          - subnet-0b6f417de53c61b90 # default VPC, ap-south-1c
+    DbSecurityGroup:
+      Type: AWS::EC2::SecurityGroup
+      Properties:
+        GroupDescription: RDS access for loan engine
+        VpcId: vpc-00856f7d310d879a6 # default VPC
+        SecurityGroupIngress:
+          - IpProtocol: tcp
+            FromPort: 5432
+            ToPort: 5432
+            CidrIp: ${env:MY_IP_CIDR} # my IP only (ARCHITECTURE.md section 7)
+    DbParameterGroup:
+      Type: AWS::RDS::DBParameterGroup
+      Properties:
+        Description: Force SSL for loan RDS
+        Family: postgres18
+        Parameters:
+          rds.force_ssl: 1
+    LoanDb:
+      Type: AWS::RDS::DBInstance
+      Properties:
+        DBInstanceIdentifier: loan-eligibility-db
+        DBInstanceClass: db.t4g.micro # smallest burstable; PG18 OK in ap-south-1
+        Engine: postgres
+        EngineVersion: '18' # major only, so minors auto-apply
+        AllocatedStorage: 20
+        DBName: loanapp
+        MasterUsername: loanadmin
+        MasterUserPassword: ${env:DB_PASSWORD}
+        DBSubnetGroupName: !Ref DbSubnetGroup
+        VPCSecurityGroups:
+          - !Ref DbSecurityGroup
+        DBParameterGroupName: !Ref DbParameterGroup
+        PubliclyAccessible: true
+
+  Outputs:
+    DbEndpoint:
+      Description: RDS endpoint for psql and n8n
+      Value: !GetAtt LoanDb.Endpoint.Address
+    DbPort:
+      Description: RDS port
+      Value: !GetAtt LoanDb.Endpoint.Port
