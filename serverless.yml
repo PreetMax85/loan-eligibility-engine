@@ -1,7 +1,21 @@
-# Why: all AWS resources go through this one stack (AGENTS.md). No Lambdas yet (M2).
+# Why: all AWS resources go through this one stack (AGENTS.md). M2a adds the upload pipeline.
 service: loan-eligibility-engine
 frameworkVersion: '3'
 useDotenv: true
+
+plugins:
+  # Why plugin, not manual zip: psycopg has native .so files that must be
+  # Linux x86_64 wheels, not local builds. pipCmdExtraArgs below fetches them
+  # with no Docker (Context7 serverless/pythonRequirements docs).
+  - serverless-python-requirements
+
+custom:
+  pythonRequirements:
+    pipCmdExtraArgs:
+      - '--platform=manylinux2014_x86_64' # Lambda x86_64 wheel tag 1 of 2
+      - '--platform=manylinux_2_28_x86_64' # Lambda x86_64 wheel tag 2 of 2
+      - '--python-version=3.12' # must match provider runtime below
+      - '--only-binary=:all:' # fail loudly if a pkg has no Linux wheel
 
 provider:
   name: aws
@@ -9,9 +23,163 @@ provider:
   stage: dev
   region: ap-south-1
   profile: loan-engine # local deploy profile only; nothing deployed reads it
+  architecture: x86_64 # must match the manylinux_x86_64 wheels above
+
+functions:
+  presign:
+    handler: lambdas/presign/handler.handler
+    role: PresignRole # least privilege per function (v3 has no fn-level statements)
+    # Why Function URL, not API Gateway: one endpoint, no extra cost (DECISIONS D1).
+    url:
+      # Why none: demo secret-header auth lives in the handler (ARCH 7);
+      # Serverless defaults Function URLs to AWS_IAM, which 403s browsers.
+      authorizer: none
+      cors:
+        allowedOrigins:
+          - http://localhost:8000 # M2b UI origin; S3 bucket CORS mirrors this
+        allowedHeaders:
+          - Content-Type
+          - x-api-key
+        allowedMethods:
+          - POST
+    environment:
+      # Why literal name, not !Ref: a Ref would pin a dependency edge
+      # function->bucket while the bucket notification points back at the
+      # function (circular dependency). The name is deterministic per account.
+      UPLOAD_BUCKET: !Sub 'loan-eligibility-uploads-${AWS::AccountId}-dev'
+      UPLOAD_SECRET: ${env:UPLOAD_SECRET}
+
+  ingest:
+    handler: lambdas/ingest/handler.handler
+    role: IngestRole # least privilege per function (v3 has no fn-level statements)
+    memorySize: 512 # CSV streaming + COPY fit here; 10k rows need no more
+    timeout: 300 # 5 min cap; 10k-row COPY finishes well inside
+    # Why no reservedConcurrency: account limit is 10, and AWS requires >=10
+    # unreserved, so ANY reservation fails. Demo uploads are one file at a
+    # time (1 DB conn each); prod path is a limit increase + cap (DECISIONS 6).
+    # Why VPC here: RDS SG has no public path for Lambda; this ENI gets one.
+    # S3 still reachable via the free gateway endpoint below (no NAT).
+    vpc:
+      securityGroupIds:
+        - !Ref LambdaSecurityGroup
+      subnetIds:
+        - subnet-01191b47e21230250 # default VPC, ap-south-1a
+        - subnet-01743ea2e354b4a44 # default VPC, ap-south-1b
+        - subnet-0b6f417de53c61b90 # default VPC, ap-south-1c
+    # Why destinations: S3 invokes async; onSuccess chains notify without NAT,
+    # onFailure parks the event in SQS (ARCHITECTURE 3, DECISIONS 5).
+    # VERIFY: v3 syntax is onSuccess:<fn-name>, onFailure:{type, arn} (Context7).
+    destinations:
+      onSuccess: notify
+      onFailure:
+        type: sqs
+        arn:
+          Fn::GetAtt: [IngestDlq, Arn]
+    environment:
+      DB_HOST: ${env:DB_HOST}
+      DB_PORT: ${env:DB_PORT}
+      DB_NAME: ${env:DB_NAME}
+      DB_USER: ${env:DB_USER}
+      DB_PASSWORD: ${env:DB_PASSWORD}
+    # Why no s3 event here: the bucket is custom (CORS/lifecycle/block-public),
+    # and v3 s3-event+Ref forces existing:true custom resources. Raw CFN
+    # notification below (UploadBucket + IngestS3Permission) is explicit.
+
+  notify:
+    handler: lambdas/notify/handler.handler
+    role: NotifyRole # logs only (least privilege: no AWS calls)
+    timeout: 30 # 15s POST x2 attempts (one retry) fits inside
+    # Why NOT in VPC: needs internet to reach n8n; VPC Lambda has none w/o NAT.
+    environment:
+      N8N_WEBHOOK_URL: ${env:N8N_WEBHOOK_URL}
+      N8N_WEBHOOK_SECRET: ${env:N8N_WEBHOOK_SECRET}
 
 resources:
   Resources:
+    # Why custom roles, not provider statements: v3 merges provider statements
+    # into ONE shared role, so per-function least privilege needs one role per
+    # function (Context7 serverless guide/iam.md). Each role carries its own
+    # logging permission plus only the actions its function needs.
+    PresignRole:
+      Type: AWS::IAM::Role
+      Properties:
+        AssumeRolePolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: [lambda.amazonaws.com]
+              Action: sts:AssumeRole
+        Policies:
+          - PolicyName: presign-least-privilege
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement:
+                - Effect: Allow # logs for this function only
+                  Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                  Resource: !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${self:service}-${sls:stage}-presign:*'
+                - Effect: Allow # mint POST tickets only under uploads/
+                  Action: [s3:PutObject]
+                  # Why literal name, not GetAtt: avoids role->bucket edge
+                  # that circles back via the bucket notification (see above).
+                  Resource: !Sub 'arn:aws:s3:::loan-eligibility-uploads-${AWS::AccountId}-dev/uploads/*'
+
+    IngestRole:
+      Type: AWS::IAM::Role
+      Properties:
+        AssumeRolePolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: [lambda.amazonaws.com]
+              Action: sts:AssumeRole
+        Policies:
+          - PolicyName: ingest-least-privilege
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement:
+                - Effect: Allow # logs for this function only
+                  Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                  Resource: !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${self:service}-${sls:stage}-ingest:*'
+                - Effect: Allow # VPC ENIs (Serverless adds this automatically
+                  # only for the default role; custom roles need it by hand)
+                  Action:
+                    - ec2:CreateNetworkInterface
+                    - ec2:DescribeNetworkInterfaces
+                    - ec2:DeleteNetworkInterface
+                  Resource: '*'
+                - Effect: Allow # read uploaded CSVs only
+                  Action: [s3:GetObject]
+                  # Why literal name, not GetAtt: avoids role->bucket edge
+                  # that circles back via the bucket notification (see above).
+                  Resource: !Sub 'arn:aws:s3:::loan-eligibility-uploads-${AWS::AccountId}-dev/uploads/*'
+                - Effect: Allow # park failed async events in the DLQ
+                  Action: [sqs:SendMessage]
+                  Resource: !GetAtt IngestDlq.Arn
+                - Effect: Allow # invoke notify via the onSuccess destination
+                  Action: [lambda:InvokeFunction]
+                  Resource: !GetAtt NotifyLambdaFunction.Arn
+
+    NotifyRole:
+      Type: AWS::IAM::Role
+      Properties:
+        AssumeRolePolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: [lambda.amazonaws.com]
+              Action: sts:AssumeRole
+        Policies:
+          - PolicyName: notify-logs-only
+            PolicyDocument:
+              Version: '2012-10-17'
+              Statement:
+                - Effect: Allow # logs only: no AWS calls (least privilege)
+                  Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                  Resource: !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${self:service}-${sls:stage}-notify:*'
+
     DbSubnetGroup:
       Type: AWS::RDS::DBSubnetGroup
       Properties:
@@ -54,6 +222,102 @@ resources:
         DBParameterGroupName: !Ref DbParameterGroup
         PubliclyAccessible: true
 
+    UploadBucket:
+      Type: AWS::S3::Bucket
+      DependsOn: IngestS3Permission # permission must exist before notification
+      Properties:
+        # Why explicit name: lets IAM + function env reference the bucket as a
+        # literal string, so no dependency edge points back at this bucket and
+        # CloudFormation sees no cycle. AccountId keeps it globally unique.
+        BucketName: !Sub 'loan-eligibility-uploads-${AWS::AccountId}-dev'
+        PublicAccessBlockConfiguration:
+          BlockPublicAcls: true
+          BlockPublicPolicy: true
+          IgnorePublicAcls: true
+          RestrictPublicBuckets: true
+        CorsConfiguration:
+          CorsRules:
+            - AllowedHeaders: ['*']
+              AllowedMethods: [POST]
+              AllowedOrigins: [http://localhost:8000] # M2b UI origin
+              MaxAge: 300
+        LifecycleConfiguration:
+          Rules:
+            - Id: expire-uploads
+              Status: Enabled
+              Prefix: uploads/
+              ExpirationInDays: 7 # raw CSVs are transient; DB is the record
+        NotificationConfiguration:
+          LambdaConfigurations:
+            # Why raw CFN, not a v3 s3 event: v3 forces existing:true custom
+            # resources for Ref buckets; this is the explicit equivalent.
+            - Event: s3:ObjectCreated:*
+              Function: !GetAtt IngestLambdaFunction.Arn
+              Filter:
+                S3Key:
+                  Rules:
+                    - Name: prefix
+                      Value: uploads/
+                    - Name: suffix
+                      Value: .csv
+
+    # Why this second permission: a NONE Function URL needs BOTH InvokeFunctionUrl
+    # AND InvokeFunction on the resource policy (AWS docs example shows only the
+    # first; unsigned calls 403 without the second). Direct Invoke still runs
+    # the handler, so the x-api-key check guards it; anonymous callers cannot
+    # reach the Invoke API anyway, only the URL.
+    PresignInvokePermission:
+      Type: AWS::Lambda::Permission
+      Properties:
+        FunctionName: !Ref PresignLambdaFunction
+        Action: lambda:InvokeFunction
+        Principal: '*'
+
+    IngestS3Permission:
+      Type: AWS::Lambda::Permission
+      Properties:
+        FunctionName: !Ref IngestLambdaFunction
+        Action: lambda:InvokeFunction
+        Principal: s3.amazonaws.com
+        SourceAccount: !Ref AWS::AccountId
+        # Why literal name, not GetAtt: a GetAtt would pin a permission->bucket
+        # edge while the bucket DependsOn this permission (cycle). The literal
+        # keeps full bucket scoping with no dependency edge.
+        SourceArn: !Sub 'arn:aws:s3:::loan-eligibility-uploads-${AWS::AccountId}-dev'
+
+    IngestDlq:
+      Type: AWS::SQS::Queue
+      Properties:
+        # Why DLQ, not inline retry: async Lambda retries twice by default;
+        # persistent failures park here for manual replay (ARCHITECTURE 8).
+        MessageRetentionPeriod: 1209600 # 14 days, max time to notice + replay
+
+    LambdaSecurityGroup:
+      Type: AWS::EC2::SecurityGroup
+      Properties:
+        GroupDescription: ingest Lambda ENIs talking to RDS + S3 endpoint
+        VpcId: vpc-00856f7d310d879a6 # default VPC, same as RDS
+
+    DbIngressFromLambda:
+      Type: AWS::EC2::SecurityGroupIngress
+      Properties:
+        GroupId: !Ref DbSecurityGroup
+        IpProtocol: tcp
+        FromPort: 5432
+        ToPort: 5432
+        SourceSecurityGroupId: !Ref LambdaSecurityGroup
+        Description: allow ingest Lambda ENIs to RDS
+
+    S3Endpoint:
+      Type: AWS::EC2::VPCEndpoint
+      Properties:
+        # Why gateway, not NAT: free private road from VPC to S3 (DECISIONS 5).
+        # VERIFY: route table rtb-053632bd8e06da3c1 is the default VPC main table.
+        ServiceName: com.amazonaws.ap-south-1.s3
+        VpcId: vpc-00856f7d310d879a6
+        RouteTableIds:
+          - rtb-053632bd8e06da3c1
+
   Outputs:
     DbEndpoint:
       Description: RDS endpoint for psql and n8n
@@ -61,3 +325,9 @@ resources:
     DbPort:
       Description: RDS port
       Value: !GetAtt LoanDb.Endpoint.Port
+    UploadBucketName:
+      Description: S3 bucket for CSV uploads
+      Value: !Ref UploadBucket
+    PresignUrl:
+      Description: Function URL that mints presigned POSTs
+      Value: !GetAtt PresignLambdaFunctionUrl.FunctionUrl
