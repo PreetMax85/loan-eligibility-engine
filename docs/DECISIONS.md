@@ -1,0 +1,101 @@
+# DECISIONS
+
+Defense prep. For each decision: what we chose, why, what we rejected, where it fails. If asked "why X and not Y", answer from here. Keep this file current. Status: DRAFT until built.
+
+## 1. Python 3.12 for Lambdas
+- Why: faster to debug and more help available than Go. The Lambda code is small, so speed is irrelevant.
+- Rejected: Go (faster cold start, single binary). Not worth the learning cost in a timed build.
+- Fails when: a compiled dependency (psycopg binary) must be packaged for Lambda's Linux. Fallback: pg8000.
+
+## 2. Serverless Framework v3, pinned
+- Why: the assignment asks for `serverless.yml`. v3 is MIT and needs no login, so a reviewer can run it.
+- Rejected: SAM and SST (not what was asked). v4 (needs account auth and license terms).
+- Fails when: v3 is out of active development. Acceptable for a short project.
+
+## 3. Presigned POST straight to S3
+- Why: bytes never touch Lambda or API Gateway, which avoids the 6 MB and 10 MB limits the assignment hints at. POST policy can enforce key, content type and a size cap. PUT cannot cap size.
+- Rejected: upload through API Gateway and Lambda. Presigned PUT. Multipart (single POST up to 5 GB is plenty for this data).
+- Fails when: file is multi-GB or the connection is slow. Scale path: multipart upload with resume.
+
+## 4. S3 event invokes ingest directly, with a DLQ
+- Why: fewer moving parts. Async invocation retries by default. Failures land in an SQS DLQ.
+- Rejected: SQS between S3 and Lambda (adds buffering and batching we do not need at 10k rows).
+- Fails when: bursts of many files. Scale path: SQS buffer plus reserved concurrency.
+
+## 5. Ingest in the VPC, webhook sender outside it
+- Why: RDS is locked by security group, so ingest needs a fixed network path to it. A VPC Lambda has no internet without a paid NAT gateway. So ingest does DB work and its success destination invokes a separate Lambda that calls the n8n webhook.
+- Rejected: one Lambda with NAT (cost). Open RDS to the world (insecure).
+- Fails when: destination config does not behave as expected (VERIFY early). Fallback: n8n polls `upload_batches` for status `loaded`.
+
+## 6. Public RDS, locked to my IP and the Lambda SG, SSL forced, no RDS Proxy
+- Why: n8n runs on my laptop and must reach RDS. Locked SG plus forced SSL is acceptable for a demo. Proxy bills per vCPU-hour, which fights the free budget.
+- Rejected: private RDS plus SSM tunnel (more setup, documented as the prod path). RDS Proxy.
+- Fails when: my home IP changes. Fix: update the SG rule. Many concurrent Lambdas could exhaust connections, so: pool of 1 to 2 outside the handler, reserved concurrency cap.
+
+## 7. psycopg 3, COPY into a staging table, then upsert
+- Why: COPY is the fastest bulk path in Postgres. Staging lets us upsert on `user_id` safely.
+- Rejected: row-by-row inserts (slow). pg8000 (fine, slower bulk).
+- Fails when: rows violate a constraint inside COPY. We validate in Python first and count rejects.
+
+## 8. Schema choices
+- `user_id` primary key. `email` NOT unique (data has 10,000 rows but 2,632 distinct emails).
+- `employment_status` CHECK of 3 values: a typo fails loudly instead of silently never matching.
+- `upload_batch_id` on users, plus an `upload_batches` table: this is how "newly added users" is defined, and it gives retries and status.
+- Rejected for "new users": `created_at` window (breaks on overlapping uploads), `processed` flag (breaks on reprocess).
+- Fails when: a new employment value appears in a future file. It is rejected and counted.
+
+## 9. Idempotency
+- Ingest claims a batch with a conditional insert. Retried events do not reload.
+- `matches` has UNIQUE (user_id, product_id). A duplicate webhook cannot duplicate matches or emails.
+- Fails when: a batch is stuck in `loading` after a crash. Manual reset to `failed`, then retry.
+
+## 10. n8n single instance, Postgres metadata, volume, key backup
+- Why: 72 hours. Queue mode needs Redis and workers.
+- Rejected: queue mode. SQLite (default, weak, and breaks on some modes).
+- Fails when: the container restarts without the volume or the encryption key. Credentials are lost. Back up the key on day one.
+
+## 11. ngrok static domain tunnel, header-auth webhook
+- Why: AWS must reach n8n on my laptop. A stable URL avoids rewriting Lambda config on every restart.
+- Rejected: cloudflared quick tunnel (URL changes). Hosting n8n on EC2 (cost and time).
+- Fails when: the tunnel is down at demo time, or free plan terms changed (VERIFY). The editor is also exposed, so n8n login stays on and the tunnel is stopped after the demo.
+
+## 12. Crawler: HTTP first, hash skip, strict JSON, fixtures
+- Why: calling the site directly is cheaper and more stable than a browser. Hashing page text skips unchanged pages, so the LLM is not called for nothing. A strict schema plus code validation stops LLM filler from reaching Postgres.
+- Rejected: Firecrawl (paid at scale), full browser (only needed against anti-bot).
+- Fails when: a site blocks bots or changes layout. Handling: keep last good product, log the run, use cached HTML fixtures for the demo.
+- D4 OPEN: which 2 to 3 sites. A good set is one bank page, one comparison site (one page lists many lenders), and one fixture.
+
+## 13. Matching pipeline
+- Rule: each stage only removes pairs, never adds. Stage 1 is a superset filter, so no true match is lost.
+- Stage 0: LLM extracts criteria once per product at crawl time. Stage 1: one SQL join for hard rules. Stage 2: LLM only for prose rules, per user bucket, cached. Stage 3: top N per user.
+- Fields we do not have (city, tenure, bank account) are never guessed. They show in the email as "subject to lender verification".
+- Rejected: LLM on every user-product pair (about 300,000 calls for 10,000 users and 30 products). Pulling all users into n8n items.
+- Fails when: a bucket straddles a threshold. We sample 50 users and compare bucket verdicts to per-user verdicts. If no product has prose rules, stage 2 is empty and we say so.
+
+## 14. SES sandbox, alias rewrite
+- Why: assignment forbids emailing CSV addresses. We send only to verified test aliases.
+- Rejected: requesting production access (days, opaque rejections, not needed).
+- Fails when: an alias or the sender is not verified in ap-south-1 (identities are per region). Sandbox also caps sending rate.
+
+## 15. LLM provider: Gemini free tier first
+- Why: Google AI Pro does not include API credits, but the AI Studio free tier gives a key with modest limits. n8n model sub-nodes make the provider swappable.
+- Plan: Gemini for testing, xAI Grok on rate limits, Claude only if needed. Do not send secrets. Prompts contain public pages and synthetic users only.
+- Fails when: free-tier rate limits hit during the demo. Mitigation: cache verdicts, run the demo on cached results, keep a second provider configured.
+
+## 16. Coding agent tooling and AWS access
+- Choice: the agent gets a scoped IAM profile (`loan-engine`) and uses the AWS CLI and `serverless` in the shell. No AWS MCP. Context7 with pinned versions. `n8n-io/skills` from M3. OpenCode version frozen during the build.
+- Why: an MCP runs on the same credentials, so it adds exposure without adding ability. Creating resources only through `serverless.yml` keeps infra reproducible and reviewable.
+- Rejected: admin or root keys (one mistake or one bad tool can do anything). AWS MCP with write access. Many skills at once (several sources report token burn and runaway runs).
+- Fails when: the agent deploys something billable. Handling: it asks before deploy, remove and delete. Budget alert. Access key deleted after submission.
+
+## Defense questions to rehearse
+
+1. Why not upload through API Gateway?
+2. Why is email not unique?
+3. What happens if the webhook fires twice?
+4. Why not RDS Proxy? What replaces it?
+5. Where does the LLM run and why not on every pair?
+6. What if the crawled site changes layout?
+7. What if my IP changes or the tunnel dies?
+8. What would you change for production?
+9. How did you limit what the coding agent could do in AWS?
