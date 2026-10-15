@@ -1,0 +1,35 @@
+# Why: laptop runs n8n + its own metadata db only; app data lives in RDS (ARCHITECTURE.md section 2).
+#
+# Tunnel (manual, no ngrok service in this file):
+#   1. ngrok http 5678 --url="$NGROK_DOMAIN"   # NGROK_DOMAIN comes from .env
+#   2. Set N8N_WEBHOOK_URL="https://$NGROK_DOMAIN/" in .env
+#   3. docker compose up -d n8n   # restart so WEBHOOK_URL takes effect
+# Stop the tunnel after the demo (ARCHITECTURE.md section 7).
+
+services:
+  n8n-postgres: # metadata for n8n only; never the app db
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: n8n
+      POSTGRES_USER: n8n
+      POSTGRES_PASSWORD: n8n # local-only default for throwaway metadata; not a real secret
+
+  n8n:
+    image: n8nio/n8n:2.43.6 # pinned stable 2026-10-15 (latest release); re-pin deliberately
+    restart: unless-stopped
+    ports:
+      - '5678:5678'
+    depends_on:
+      - n8n-postgres
+    environment:
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: n8n-postgres
+      DB_POSTGRESDB_PORT: 5432
+      DB_POSTGRESDB_DATABASE: n8n
+      DB_POSTGRESDB_USER: n8n
+      DB_POSTGRESDB_PASSWORD: n8n # must match n8n-postgres above
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY} # from .env; back it up day one
+      WEBHOOK_URL: ${N8N_WEBHOOK_URL} # from .env; Production URL after tunnel is up
+    volumes:
+      - ./n8n-data:/home/node/.n8n # persists keys/workflows; gitignored
