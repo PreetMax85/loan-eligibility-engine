@@ -1,6 +1,6 @@
--- Why: canonical DDL copied verbatim from docs/ARCHITECTURE.md section 4.
--- Do not edit columns here; change the doc first.
-CREATE TABLE upload_batches (
+-- Why: canonical DDL from docs/ARCHITECTURE.md section 4, plus IF NOT EXISTS
+-- guards so `make db-schema` is re-runnable. Do not change columns here; change the doc first.
+CREATE TABLE IF NOT EXISTS upload_batches (
   batch_id      uuid PRIMARY KEY,
   s3_key        text NOT NULL,
   status        text NOT NULL DEFAULT 'loading'
@@ -12,7 +12,7 @@ CREATE TABLE upload_batches (
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
   user_id           uuid PRIMARY KEY,
   name              text NOT NULL,
   email             text NOT NULL,   -- NOT unique: 10,000 rows share 2,632 emails
@@ -25,9 +25,9 @@ CREATE TABLE users (
   created_at        timestamptz NOT NULL DEFAULT now(),
   updated_at        timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX users_batch_idx ON users(upload_batch_id);
+CREATE INDEX IF NOT EXISTS users_batch_idx ON users(upload_batch_id);
 
-CREATE TABLE loan_products (
+CREATE TABLE IF NOT EXISTS loan_products (
   product_id            bigserial PRIMARY KEY,
   lender                text NOT NULL,
   product_name          text NOT NULL,
@@ -48,7 +48,7 @@ CREATE TABLE loan_products (
   UNIQUE (lender, product_name)
 );
 
-CREATE TABLE matches (
+CREATE TABLE IF NOT EXISTS matches (
   match_id    bigserial PRIMARY KEY,
   user_id     uuid   NOT NULL REFERENCES users(user_id),
   product_id  bigint NOT NULL REFERENCES loan_products(product_id),
@@ -59,7 +59,7 @@ CREATE TABLE matches (
   UNIQUE (user_id, product_id)         -- makes webhook retries safe
 );
 
-CREATE TABLE llm_verdicts (            -- cache for stage 2
+CREATE TABLE IF NOT EXISTS llm_verdicts (            -- cache for stage 2
   product_id   bigint NOT NULL,
   content_hash text   NOT NULL,
   bucket_key   text   NOT NULL,
