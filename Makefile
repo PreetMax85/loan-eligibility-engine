@@ -22,3 +22,12 @@ down: # stop n8n + its metadata db
 
 db-schema: # apply db/schema.sql to RDS over SSL (needs DB_PASSWORD in .env)
 	PGPASSWORD=$$DB_PASSWORD psql "host=$(DB_HOST) port=5432 dbname=loanapp user=loanadmin sslmode=require" -f db/schema.sql
+
+n8n-up: # start n8n + its metadata db
+	docker compose up -d
+
+n8n-down: # stop n8n + its metadata db
+	docker compose down
+
+tunnel: # expose local n8n on the static ngrok domain (foreground; Ctrl-C to stop)
+	ngrok http 5678 --url https://fester-tux-swiftly.ngrok-free.dev
