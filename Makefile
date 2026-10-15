@@ -47,12 +47,15 @@ e2e: # presign -> upload USERS_CSV -> poll upload_batches until loaded/failed (m
 	python3 -c 'import csv,sys; src,dst=sys.argv[1],sys.argv[2]; f=open(src,newline="",encoding="utf-8-sig"); o=open(dst,"w",newline="",encoding="utf-8"); r=csv.DictReader(f); w=csv.writer(o); w.writerow(["user_id","monthly_income","credit_score","age","employment_status","email"]); [w.writerow([x["user_id"].strip(),x["monthly_income"].strip(),x["credit_score"].strip(),x["age"].strip(),x["employment_status"].strip().lower(),x["email"].strip()]) for x in r]' "$(USERS_CSV)" "$$TMP"; \
 	curl -sS -X POST "$(PRESIGN_URL)" -H "x-api-key: $$UPLOAD_SECRET" -o /tmp/m2b-presign.json; \
 	BATCH=$$(python3 -c 'import json;print(json.load(open("/tmp/m2b-presign.json"))["batch_id"])'); \
-	S3HTTP=$$(python3 -c 'import json,subprocess,sys; pj,csvf=sys.argv[1],sys.argv[2]; d=json.load(open(pj)); c=["curl","-sS","-o","/dev/null","-w","%{http_code}",d["url"]]; [c.extend(["-F",f"{k}={v}"]) for k,v in d["fields"].items()]; c.extend(["-F",f"file=@{csvf};type=text/csv"]); r=subprocess.run(c,capture_output=True,text=True); print(r.stdout.strip()); sys.exit(0 if r.returncode==0 and r.stdout.strip().startswith("2") else 1)' /tmp/m2b-presign.json "$$TMP"); \
+	S3HTTP=$$(python3 -c 'import json,subprocess,sys; pj,csvf=sys.argv[1],sys.argv[2]; d=json.load(open(pj)); c=["curl","-sS","-o","/dev/null","-w","%{http_code}",d["url"]]; [c.extend(["-F",f"{k}={v}"]) for k,v in d["fields"].items()]; c.extend(["-F",f"file=@{csvf};type=text/csv"]); r=subprocess.run(c,capture_output=True,text=True); h=r.stdout.strip(); ok=r.returncode==0 and h.startswith("2"); print(h if ok else ""); sys.stderr.write("" if ok else f"S3 POST failed: HTTP {h}\n"); sys.exit(0 if ok else 1)' /tmp/m2b-presign.json "$$TMP"); \
 	echo "s3_http=$$S3HTTP"; \
 	echo "batch=$$BATCH"; \
 	for i in $$(seq 1 60); do \
-	  ROW=$$(PGPASSWORD="$$DB_PASSWORD" psql "host=$(DB_HOST) port=$${DB_PORT:-5432} dbname=$${DB_NAME:-loanapp} user=$${DB_USER:-loanadmin} sslmode=require" -tAc "select status||'|'||coalesce(rows_total,-1)||'|'||coalesce(rows_loaded,-1)||'|'||coalesce(rows_rejected,-1) from upload_batches where batch_id='$$BATCH'"); \
-	  case "$$ROW" in loaded*|failed*) echo "$$ROW"; break;; esac; \
+	  ROW=$$(PGPASSWORD="$$DB_PASSWORD" psql "host=$(DB_HOST) port=$${DB_PORT:-5432} dbname=$${DB_NAME:-loanapp} user=$${DB_USER:-loanadmin} sslmode=require" -tAc "select status||'|'||coalesce(rows_total,-1)||'|'||coalesce(rows_loaded,-1)||'|'||coalesce(rows_rejected,-1) from upload_batches where batch_id='$$BATCH'" || true); \
+	  case "$$ROW" in \
+	    loaded*) echo "$$ROW"; break;; \
+	    failed*) echo "FAILED: $$ROW"; exit 1;; \
+	  esac; \
 	  sleep 2; \
 	  if [ "$$i" = 60 ]; then echo "timeout: $$ROW"; exit 1; fi; \
 	done; \
