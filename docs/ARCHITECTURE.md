@@ -188,7 +188,7 @@ Prod path: private RDS + SSM port forwarding, RDS Proxy, Cognito, queue between 
 
 | What breaks | Effect | Handling |
 |---|---|---|
-| S3 event delivered twice or Lambda retries | Duplicate load | Batch claimed by conditional insert. Upsert is idempotent |
+| S3 event delivered twice or Lambda retries | Duplicate load | Batch claim checks status: `loading`/`loaded` exits quiet (redelivery), `failed` reprocesses (retry). Upsert is idempotent |
 | n8n or tunnel is down | Webhook fails | Lambda retries, then onFailure DLQ. Batch stays `loaded`. Replay by hand |
 | Webhook delivered twice | Duplicate matches | UNIQUE (user_id, product_id), DO NOTHING |
 | Home IP changes | n8n cannot reach RDS | Update the SG rule. Checklist item before demo |

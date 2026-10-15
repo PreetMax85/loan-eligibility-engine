@@ -1,5 +1,6 @@
 """Ingest Lambda: S3 CSV -> validated rows -> users, via upload_batches claim."""
 
+import contextlib
 import csv
 import json
 import os
@@ -9,18 +10,31 @@ import urllib.parse
 import boto3
 import psycopg
 
-# Why module-level: connection reused across warm invocations (DECISIONS 6).
-# force_ssl comes from the M1 RDS parameter group.
-_conn = psycopg.connect(
-    host=os.environ["DB_HOST"],
-    port=os.environ.get("DB_PORT", "5432"),
-    dbname=os.environ["DB_NAME"],
-    user=os.environ["DB_USER"],
-    password=os.environ["DB_PASSWORD"],
-    sslmode="require",
-    connect_timeout=10,
-    autocommit=True,
-)
+# Why lazy module-level: connection reused across warm invocations (DECISIONS 6),
+# but re-checked per invoke: RDS drops idle sessions, and a stale handle would
+# fail every warm call after a quiet period. force_ssl comes from M1 params.
+_conn = None
+
+
+def _get_conn() -> psycopg.Connection:
+    global _conn
+    if _conn is None or _conn.closed:
+        if _conn is not None:
+            with contextlib.suppress(Exception):  # close is best-effort
+                _conn.close()
+        _conn = psycopg.connect(
+            host=os.environ["DB_HOST"],
+            port=os.environ.get("DB_PORT", "5432"),
+            dbname=os.environ["DB_NAME"],
+            user=os.environ["DB_USER"],
+            password=os.environ["DB_PASSWORD"],
+            sslmode="require",
+            connect_timeout=10,
+            autocommit=True,
+        )
+    return _conn
+
+
 _s3 = boto3.client("s3", region_name=os.environ.get("AWS_REGION", "ap-south-1"))
 
 MAX_REJECTS = 20  # cap: full reject lists would bloat the stats jsonb
@@ -82,9 +96,11 @@ def handler(event: dict, context: object) -> dict:
     key = urllib.parse.unquote_plus(rec["object"]["key"])
     batch_id = key.split("/")[1].removesuffix(".csv")
 
-    with _conn.cursor() as cur:
-        # Why conditional insert: S3 redelivers the same key on retry; the
-        # first attempt owns the batch, redeliveries exit quietly (ARCH 8).
+    with _get_conn().cursor() as cur:
+        # Why conditional insert + status check: redelivery (first attempt
+        # alive/succeeded) and retry (first attempt failed) are different
+        # states (ARCH 8). Only a failed batch may be reprocessed; anything
+        # else claimed means this event is a duplicate, exit quietly.
         cur.execute(
             "INSERT INTO upload_batches(batch_id, s3_key)"
             " VALUES (%s, %s) ON CONFLICT (batch_id) DO NOTHING"
@@ -92,7 +108,17 @@ def handler(event: dict, context: object) -> dict:
             (batch_id, key),
         )
         if cur.fetchone() is None:
-            return {"batch_id": batch_id, "deduped": True}
+            cur.execute(
+                "SELECT status FROM upload_batches WHERE batch_id = %s",
+                (batch_id,),
+            )
+            if cur.fetchone()[0] != "failed":
+                return {"batch_id": batch_id, "deduped": True}
+            cur.execute(
+                "UPDATE upload_batches SET status = 'loading', error = NULL"
+                " WHERE batch_id = %s",
+                (batch_id,),
+            )
 
         # Why read-then-parse: chunks are streamed off the wire (never one
         # giant read), but rows are parsed from the whole body so a row split
@@ -153,23 +179,28 @@ def handler(event: dict, context: object) -> dict:
             rejected = total - loaded
             # Why upsert: re-uploads move the user to the newest batch
             # (ARCHITECTURE 4 re-upload rule); matches are kept elsewhere.
+            # Why DISTINCT ON + ORDER BY: a CSV repeating a user_id would abort
+            # the whole upsert (PG cannot update one row twice per statement);
+            # first row wins. Ordered scans also take row locks deterministically,
+            # which avoids cross-transaction deadlocks on concurrent uploads.
             cur.execute(
                 "INSERT INTO users (user_id, name, email, monthly_income,"
                 " credit_score, employment_status, age, upload_batch_id)"
-                " SELECT user_id, name, email, monthly_income,"
-                " credit_score, employment_status, age, upload_batch_id"
-                " FROM stg_users"
+                " SELECT DISTINCT ON (user_id) user_id, name, email,"
+                " monthly_income, credit_score, employment_status, age,"
+                " upload_batch_id FROM stg_users ORDER BY user_id"
                 " ON CONFLICT (user_id) DO UPDATE SET"
                 " name = EXCLUDED.name, email = EXCLUDED.email,"
                 " monthly_income = EXCLUDED.monthly_income,"
                 " credit_score = EXCLUDED.credit_score,"
                 " employment_status = EXCLUDED.employment_status,"
                 " age = EXCLUDED.age,"
-                " upload_batch_id = EXCLUDED.upload_batch_id"
+                " upload_batch_id = EXCLUDED.upload_batch_id,"
+                " updated_at = now()"
             )
             cur.execute(
                 "UPDATE upload_batches SET status = 'loaded', rows_total = %s,"
-                " rows_loaded = %s, rows_rejected = %s,"
+                " rows_loaded = %s, rows_rejected = %s, error = NULL,"
                 " stats = %s, updated_at = now() WHERE batch_id = %s",
                 (
                     total,

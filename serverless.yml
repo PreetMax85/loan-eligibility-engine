@@ -143,11 +143,16 @@ resources:
                   Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
                   Resource: !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${self:service}-${sls:stage}-ingest:*'
                 - Effect: Allow # VPC ENIs (Serverless adds this automatically
-                  # only for the default role; custom roles need it by hand)
+                  # only for the default role; custom roles need it by hand).
+                  # Why all six, not three: the AWS-managed VPC access policy
+                  # lists six EC2 actions; ENI creation can need the full set.
                   Action:
                     - ec2:CreateNetworkInterface
                     - ec2:DescribeNetworkInterfaces
+                    - ec2:DescribeSubnets
                     - ec2:DeleteNetworkInterface
+                    - ec2:AssignPrivateIpAddresses
+                    - ec2:UnassignPrivateIpAddresses
                   Resource: '*'
                 - Effect: Allow # read uploaded CSVs only
                   Action: [s3:GetObject]
