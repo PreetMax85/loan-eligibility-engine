@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Loan eligibility — CSV upload (M2b)</title>
+<script>
+// Why CONFIG block: presign URL changes per deploy, so it lives in one
+// editable line. No secrets here — the secret is typed below at runtime.
+window.CONFIG = {
+  presignUrl: "https://flmbygpxqete24iuaudb4uj4wy0ybger.lambda-url.ap-south-1.on.aws/"
+};
+</script>
+</head>
+<body>
+<h1>Upload users CSV (M2b)</h1>
+<p>Contract: header must be
+<code>user_id,monthly_income,credit_score,age,employment_status,email</code></p>
+<label>Presign secret:
+<input id="secret" type="password" autocomplete="off" placeholder="typed at runtime, never stored">
+</label><br><br>
+<input id="file" type="file" accept=".csv">
+<button id="go" type="button">Upload</button>
+<p id="status">idle</p>
+<script>
+const $ = (id) => document.getElementById(id);
+const set = (t) => { $("status").textContent = t; };
+$("go").onclick = async () => {
+  // Why memory-only: the secret is read here and never written anywhere
+  // (no localStorage, no URL param, no console.log).
+  const secret = $("secret").value;
+  const file = $("file").files[0];
+  if (!secret) return set("error: type the presign secret first");
+  if (!file) return set("error: pick a .csv file first");
+  try {
+    set("requesting…");
+    const pre = await fetch(window.CONFIG.presignUrl, {
+      method: "POST",
+      headers: { "x-api-key": secret }
+    });
+    if (!pre.ok) throw new Error("presign failed: " + pre.status);
+    const { batch_id, url, fields } = await pre.json();
+    set("uploading…");
+    // Why file last: S3 reads every field, but file-last keeps the
+    // multipart body in the order the policy was written for.
+    const form = new FormData();
+    for (const [k, v] of Object.entries(fields)) form.append(k, v);
+    form.append("file", file);
+    const up = await fetch(url, { method: "POST", body: form });
+    if (!up.ok) throw new Error("S3 upload failed: " + up.status);
+    set("done — batch_id: " + batch_id);
+  } catch (e) {
+    set("error: " + e.message);
+  }
+};
+</script>
+</body>
+</html>
