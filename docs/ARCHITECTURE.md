@@ -200,7 +200,7 @@ Prod path: private RDS + SSM port forwarding, RDS Proxy, Cognito, queue between 
 ## 9. Decisions
 
 - D1 Presign endpoint: Lambda Function URL + shared secret. DECIDED.
-- D2 Tunnel: ngrok free static domain. DECIDED. VERIFY it is still on the free plan.
+- D2 Tunnel: ngrok free static domain. DECIDED. VERIFIED 2026-10-15: free-plan static domain served the n8n login end-to-end.
 - D3 DB driver: psycopg 3 binary with COPY. DECIDED. Fallback: pg8000.
 - D4 Crawl sites: OPEN. 2 to 3 public pages, manual check first (DECISIONS.md, D12).
 - D5 LLM in n8n: DECIDED for testing. Gemini free-tier API key through the n8n Gemini chat model node. Swap the model sub-node to xAI Grok on rate limits. Claude later if needed. Google AI Pro does not include API credits.
@@ -208,4 +208,4 @@ Prod path: private RDS + SSM port forwarding, RDS Proxy, Cognito, queue between 
 
 serverless.yml scope (the assignment says "all required AWS resources"): S3 bucket with CORS and lifecycle, 3 Lambdas, RDS instance and security groups, S3 gateway endpoint, SQS DLQ, IAM roles, SES email identities (one verification click each), IAM user with ses:SendEmail only for n8n. The access key for that user is created with the CLI and stored only in the n8n credential, never in the stack outputs.
 
-VERIFY before relying on it: default VPC exists in the account; route table id for the S3 gateway endpoint; Lambda destination setup in Serverless v3; n8n Gemini, Grok and Structured Output Parser nodes exist in the pinned n8n version.
+VERIFIED 2026-10-15: default VPC vpc-00856f7d310d879a6 exists (3 subnets across 1a/1b/1c); the S3 gateway endpoint attaches to main route table rtb-053632bd8e06da3c1. Still VERIFY: Lambda destination setup in Serverless v3 (M2); n8n Gemini, Grok and Structured Output Parser nodes exist in the pinned n8n version (M3).
