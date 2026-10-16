@@ -153,6 +153,13 @@ Defense prep. For each decision: what we chose, why, what we rejected, where it 
   source); Merge-append gathers them (empty branches resolve as skipped).
 - Repo JSON carries no credential ids by design (same as B/C); attach Loan RDS
   + Gemini by hand in the UI, never in chat.
+- Acceptance, all live: first fixture run upserted 3 products (Axis Personal
+  Loan 9.99-22, HDFC XPRESS 9.99-24/min 25000, ICICI Personal Loan 9.99);
+  second run `{sources:3, unchanged:3, llm:0, upserted:0, errors:[]}`.
+  Fixture-edit test: probe paragraph placed after `<body>` (end-of-file probes
+  are cut by Trim's 20k cap) changed ONLY Axis's hash -> `{sources:3,
+  unchanged:2, llm:1, upserted:1}`; probe then reverted. Fixture files keep
+  CRLF line endings (a text-mode edit once rewrote a whole file).
 
 ## Defense questions to rehearse
 
