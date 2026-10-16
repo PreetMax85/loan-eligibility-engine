@@ -334,7 +334,8 @@
    ],
    "parameters": {
     "promptType": "define",
-    "text": "={{ 'Extract personal-loan products stated on this bank page. Rules: only what the page states, null when absent, never guess. Plain numbers: rupees for income, percent for rates. conditional_rules = prose conditions on income, credit score, age or employment that are not a simple threshold (example: different minimum income by employment type). unverifiable_criteria = conditions on data we do not have (city, work experience, bank account, tenure). PAGE LENDER: ' + $json.lender + ' SOURCE: ' + $json.url + ' PAGE TEXT: ' + $json.trimmed }}",
+    "hasOutputParser": true,
+    "text": "={{ 'Return ONLY this JSON object, no code fences, no commentary: {\"products\": [{\"lender\": ..., \"product_name\": ..., \"interest_rate_min\": <number|null>, \"interest_rate_max\": <number|null>, \"min_income\": <rupees number|null>, \"min_credit_score\": <number|null>, \"min_age\": <number|null>, \"max_age\": <number|null>, \"allowed_employment\": <array subset of [\"Salaried\",\"Self-Employed\",\"Business\"]|null>, \"conditional_rules\": <string|null>, \"unverifiable_criteria\": <string|null>}]}. Rules: extract only what the page states, null when absent, never guess. Plain numbers only: no rupee signs, commas, or percent signs. Join multiple criteria into one string with \"; \". conditional_rules = prose conditions on income, credit score, age or employment that are not a simple threshold (example: different minimum income by employment type). unverifiable_criteria = conditions on data we do not have (city, work experience, bank account, tenure). PAGE LENDER: ' + $json.lender + ' SOURCE: ' + $json.url + ' PAGE TEXT: ' + $json.trimmed }}",
     "options": {}
    },
    "onError": "continueRegularOutput"
