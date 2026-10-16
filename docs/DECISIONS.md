@@ -233,6 +233,22 @@ Defense prep. For each decision: what we chose, why, what we rejected, where it 
   185 users, 5 batches, 17 verdicts, TEST product). Real data untouched
   (10k users, 16778 matches, 3 products).
 
+## 22. LLM fallback: Grok, not Groq (DECIDED, not built)
+- Groq free (Oct 2026 sources): 30 RPM / 1K req-day / 8K TPM on
+  gpt-oss-20b/120b + qwen models, no card. Fits our shape (12 RPM paced,
+  ~200 tokens/call, ~60-250 calls/run = ~4-16 runs/day).
+- Rejected for now: Groq rotates the free catalog without notice (Llama
+  models reportedly went Enterprise-only Sep 2026), and Gemini already
+  completes runs (503s are transient; cache + retries + rerun absorb them).
+  Swapping providers mid-milestone adds unproven-model risk for no proven
+  need. Trigger to swap: two failed demo-day runs in a row.
+- Swap cost if triggered: replace the 2 model sub-nodes with
+  `@n8n/n8n-nodes-langchain.lmChatGroq` v1 (present in pinned image;
+  params `model` string + temperature, credential `GroqApi`, key pasted in
+  UI by owner). Chains, prompts, schemas, parsers untouched. Re-baseline
+  the agreement metric after any swap (different judge, different verdicts).
+- xAI Grok stays second fallback (needs $5 prepaid before any free calls).
+
 ## Defense questions to rehearse
 
 1. Why not upload through API Gateway?
