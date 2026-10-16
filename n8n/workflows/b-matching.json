@@ -165,7 +165,7 @@
     "options": {
      "queryReplacement": "={{ [$('Validate batch').item.json.batch_id] }}"
     },
-    "query": "SELECT b.status, (SELECT count(*) FROM users u WHERE u.upload_batch_id = $1) AS users, (SELECT count(*) FROM matches m WHERE m.batch_id = $1 AND m.status = 'confirmed') AS confirmed, (SELECT count(*) FROM matches m WHERE m.batch_id = $1 AND m.status = 'candidate') AS candidates, (SELECT count(*) FROM loan_products p WHERE p.is_active) AS products FROM upload_batches b WHERE b.batch_id = $1"
+    "query": "SELECT b.status, (SELECT count(*) FROM users u WHERE u.upload_batch_id = $1) AS users, (SELECT count(*) FROM matches m JOIN users u ON u.user_id = m.user_id WHERE u.upload_batch_id = $1 AND m.status = 'confirmed') AS confirmed, (SELECT count(*) FROM matches m JOIN users u ON u.user_id = m.user_id WHERE u.upload_batch_id = $1 AND m.status = 'candidate') AS candidates, (SELECT count(*) FROM loan_products p WHERE p.is_active) AS products FROM upload_batches b WHERE b.batch_id = $1"
    },
    "position": [
     1120,

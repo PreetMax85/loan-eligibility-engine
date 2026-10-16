@@ -149,7 +149,7 @@
     "options": {
      "queryReplacement": "={{ [$('Validate batch').item.json.batch_id] }}"
     },
-    "query": "WITH ranked AS (SELECT m.user_id, u.email, p.product_name, p.lender, p.interest_rate_min, ROW_NUMBER() OVER (PARTITION BY m.user_id ORDER BY p.interest_rate_min NULLS LAST, p.product_id) AS rn FROM matches m JOIN users u ON u.user_id = m.user_id JOIN loan_products p ON p.product_id = m.product_id WHERE m.batch_id = $1 AND m.status = 'confirmed' AND m.notified_at IS NULL), topn AS (SELECT * FROM ranked WHERE rn <= 3), capped AS (SELECT DISTINCT user_id FROM topn ORDER BY user_id LIMIT 2) SELECT (SELECT count(*) FROM capped) AS count, coalesce((SELECT json_agg(t) FROM (SELECT * FROM topn WHERE user_id IN (SELECT user_id FROM capped)) t), '[]'::json) AS recipients"
+    "query": "WITH ranked AS (SELECT m.user_id, u.email, p.product_name, p.lender, p.interest_rate_min, ROW_NUMBER() OVER (PARTITION BY m.user_id ORDER BY p.interest_rate_min NULLS LAST, p.product_id) AS rn FROM matches m JOIN users u ON u.user_id = m.user_id JOIN loan_products p ON p.product_id = m.product_id WHERE u.upload_batch_id = $1 AND m.status = 'confirmed' AND m.notified_at IS NULL), topn AS (SELECT * FROM ranked WHERE rn <= 3), capped AS (SELECT DISTINCT user_id FROM topn ORDER BY user_id LIMIT 2) SELECT (SELECT count(*) FROM capped) AS count, coalesce((SELECT json_agg(t) FROM (SELECT * FROM topn WHERE user_id IN (SELECT user_id FROM capped)) t), '[]'::json) AS recipients"
    },
    "position": [
     680,
@@ -231,7 +231,7 @@
     "options": {
      "queryReplacement": "={{ [$('Validate batch').item.json.batch_id, $('Validate batch').item.json.batch_id] }}"
     },
-    "query": "UPDATE matches SET notified_at = now() WHERE batch_id = $1 AND notified_at IS NULL; UPDATE upload_batches SET status = 'notified', updated_at = now() WHERE batch_id = $1"
+    "query": "UPDATE matches SET notified_at = now() WHERE user_id IN (SELECT user_id FROM users WHERE upload_batch_id = $1) AND status = 'confirmed' AND notified_at IS NULL; UPDATE upload_batches SET status = 'notified', updated_at = now() WHERE batch_id = $2"
    },
    "position": [
     1560,

@@ -125,6 +125,11 @@ Defense prep. For each decision: what we chose, why, what we rejected, where it 
 - Until the SES key lands, B returns 500 AFTER Set matched (C fails at
   Send). `make match` asserts on the poll, not the curl status.
 - TEST products/matches verified then deleted; batch reset to `loaded`.
+- Re-upload catch (Claude): B stats + C select/mark scoped by
+  `matches.batch_id`, so a re-uploaded batch saw 0 matches (proved: old
+  C-select returned 0 on a moved batch). Re-scoped all three via
+  `users.upload_batch_id`; stage-1 already used it. `notified_at IS NULL`
+  still prevents double email (proved: second re-upload after notify -> 0).
 - Post-rotation `sls deploy` (49s) pushed the new UPLOAD_SECRET + real tunnel
   webhook URL; re-verified with a 5-row batch: presign 200, S3 204,
   `matched|5|5|0`, then deleted the 5 users + batch row (10k intact).
