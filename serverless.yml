@@ -25,6 +25,18 @@ provider:
   profile: loan-engine # local deploy profile only; nothing deployed reads it
   architecture: x86_64 # must match the manylinux_x86_64 wheels above
 
+package:
+  patterns:
+    - '!node_modules/**'
+    - '!.venv/**'
+    - '!.pytest_cache/**'
+    - '!.ruff_cache/**'
+    - '!n8n-data/**'
+    - '!tests/**'
+    - '!ui/**'
+    - '!docs/**'
+    - '!data/**'
+
 functions:
   presign:
     handler: lambdas/presign/handler.handler

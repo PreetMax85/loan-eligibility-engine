@@ -5,7 +5,7 @@ export
 AWS_PROFILE ?= loan-engine
 AWS_REGION ?= ap-south-1
 STACK := loan-eligibility-engine-dev
-.PHONY: ui e2e match
+.PHONY: ui e2e match test demo-reset replay-notify
 # Lazy (=) so targets that don't need AWS never call it. Reads the DbEndpoint stack output.
 DB_HOST = $(shell aws --profile $(AWS_PROFILE) cloudformation describe-stacks --stack-name $(STACK) --region $(AWS_REGION) --query "Stacks[0].Outputs[?OutputKey=='DbEndpoint'].OutputValue" --output text 2>/dev/null)
 
@@ -76,3 +76,14 @@ match: # POST BATCH to Workflow B, poll upload_batches to matched (max 120s)
 	done
 # Why no curl -f: until the SES IAM key lands, C fails at Send (dummy cred)
 # so B's webhook returns 500 AFTER Set matched. The poll is the assertion.
+
+test: # run unit tests for pure ingest validation
+	PYTHONPATH=. .venv/bin/pytest -v tests/test_ingest_validate.py
+
+demo-reset: # delete rows from matches while keeping users, loan_products, and verdicts warm
+	PGPASSWORD="$$DB_PASSWORD" psql "host=$(DB_HOST) port=$${DB_PORT:-5432} dbname=$${DB_NAME:-loanapp} user=$${DB_USER:-loanadmin} sslmode=require" -c "DELETE FROM matches;"
+
+replay-notify: # re-invokes notify Lambda for BATCH=<uuid> with destination payload shape
+	@[ -n "$(BATCH)" ] || { echo "usage: make replay-notify BATCH=<uuid>"; exit 1; }; \
+	aws --profile $(AWS_PROFILE) --region $(AWS_REGION) lambda invoke --function-name $(STACK)-notify --payload "{\"responsePayload\":{\"batch_id\":\"$(BATCH)\"}}" --cli-binary-format raw-in-base64-out /dev/stdout
+

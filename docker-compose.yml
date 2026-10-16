@@ -14,6 +14,8 @@ services:
       POSTGRES_DB: n8n
       POSTGRES_USER: n8n
       POSTGRES_PASSWORD: n8n # local-only default for throwaway metadata; not a real secret
+    volumes:
+      - n8n-metadata-db:/var/lib/postgresql/data
 
   n8n:
     image: n8nio/n8n:2.43.6 # pinned stable 2026-10-15 (latest release); re-pin deliberately
@@ -38,3 +40,8 @@ services:
     volumes:
       - ./n8n-data:/home/node/.n8n # persists keys/workflows; gitignored
       - ./fixtures:/home/node/fixtures:ro # Workflow A demo fixtures, read-only
+
+volumes:
+  n8n-metadata-db:
+    name: bccc5a0abff0b61783c48917f5d18f0f5621897b04bce884bd93f3feaf35c0e5
+    external: true
