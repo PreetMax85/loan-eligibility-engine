@@ -88,8 +88,7 @@ Defense prep. For each decision: what we chose, why, what we rejected, where it 
 - Rejected: admin or root keys (one mistake or one bad tool can do anything). AWS MCP with write access. Many skills at once (several sources report token burn and runaway runs).
 - Fails when: the agent deploys something billable. Handling: it asks before deploy, remove and delete. Budget alert. Access key deleted after submission.
 
-## 17. M2b upload UI + e2e notes (differed from plan)
-- `make e2e` converts `data/users.csv` (7 cols, has `name`) to the 6-col
+## 17. M2b upload UI + e2e notes (differed from plan)- `make e2e` converts `data/users.csv` (7 cols, has `name`) to the 6-col
   presign contract in the recipe (drop `name`, reorder, lowercase
   employment). Why: ingest `_validate` takes exactly 6 cols and derives
   `name` from the email local-part; converting in make avoids touching the
@@ -102,6 +101,30 @@ Defense prep. For each decision: what we chose, why, what we rejected, where it 
   notify raises and async-retries while ingest stays `loaded` and IngestDlq
   stays empty (the DLQ is ingest's `onFailure` only; notify has no failure
   destination, so its retries exhaust and drop).
+
+## 18. M2c matching + notify notes (differed from plan)
+- B calls C over the public tunnel URL (HTTP Request node), not
+  Execute Workflow: cross-workflow node only runs same-workflow subsheets.
+  Same header-auth credential reused, so no secret in the repo JSON.
+- Repo JSONs are credential-id-free by design (importable anywhere);
+  credential ids are linked post-import via API/CLI. GET /workflows strips
+  credentials, so sync scripts must re-inject stored ids on every PUT or the
+  publish wipes them and activation fails validation.
+- Postgres executeQuery reads params from `options.queryReplacement`, NOT a
+  top-level `queryParams` field (v2.7 source). A `queryParams` key is silently
+  ignored -> `there is no parameter $1`.
+- If v2.3: number ops are `gt/lt/gte/lte` (UI label "larger" = `gt`);
+  boolean `operation` must be the string `'true'`/`'false'`. count(*) arrives
+  as string, so compare `Number($json.count)` with `gt 0`.
+- RDS credential uses ssl=require + allowUnauthorizedCerts (== psql
+  sslmode=require: encrypted, no chain verify; the container cannot verify
+  the RDS chain). Demo-acceptable: SG-locked, SSL-forced.
+- SES node: resource `email` (not `message`), body param is `body` (not
+  `email`), toAddresses takes an array expression. Verified to
+  InvalidClientTokenId on the dummy key: shape correct, send pending IAM key.
+- Until the SES key lands, B returns 500 AFTER Set matched (C fails at
+  Send). `make match` asserts on the poll, not the curl status.
+- TEST products/matches verified then deleted; batch reset to `loaded`.
 
 ## Defense questions to rehearse
 

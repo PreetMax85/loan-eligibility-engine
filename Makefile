@@ -5,7 +5,7 @@ export
 AWS_PROFILE ?= loan-engine
 AWS_REGION ?= ap-south-1
 STACK := loan-eligibility-engine-dev
-.PHONY: ui e2e
+.PHONY: ui e2e match
 # Lazy (=) so targets that don't need AWS never call it. Reads the DbEndpoint stack output.
 DB_HOST = $(shell aws --profile $(AWS_PROFILE) cloudformation describe-stacks --stack-name $(STACK) --region $(AWS_REGION) --query "Stacks[0].Outputs[?OutputKey=='DbEndpoint'].OutputValue" --output text 2>/dev/null)
 
@@ -60,3 +60,19 @@ e2e: # presign -> upload USERS_CSV -> poll upload_batches until loaded/failed (m
 	  if [ "$$i" = 60 ]; then echo "timeout: $$ROW"; exit 1; fi; \
 	done; \
 	END=$$(date +%s); echo "wall=$$((END-START))s"
+
+match: # POST BATCH to Workflow B, poll upload_batches to matched (max 120s)
+	@set -e; \
+	[ -n "$(BATCH)" ] || { echo "usage: make match BATCH=<uuid>"; exit 1; }; \
+	curl -sS -w "\nhttp=%{http_code}\n" -X POST "$(N8N_WEBHOOK_URL)" -H "X-Webhook-Secret: $$N8N_WEBHOOK_SECRET" -H "Content-Type: application/json" -d "{\"batch_id\":\"$(BATCH)\"}"; \
+	for i in $$(seq 1 60); do \
+	  ROW=$$(PGPASSWORD="$$DB_PASSWORD" psql "host=$(DB_HOST) port=$${DB_PORT:-5432} dbname=$${DB_NAME:-loanapp} user=$${DB_USER:-loanadmin} sslmode=require" -tAc "select status from upload_batches where batch_id='$(BATCH)'" || true); \
+	  case "$$ROW" in \
+	    matched*) echo "$$ROW"; break;; \
+	    failed*) echo "FAILED: $$ROW"; exit 1;; \
+	  esac; \
+	  sleep 2; \
+	  if [ "$$i" = 60 ]; then echo "timeout: $$ROW"; exit 1; fi; \
+	done
+# Why no curl -f: until the SES IAM key lands, C fails at Send (dummy cred)
+# so B's webhook returns 500 AFTER Set matched. The poll is the assertion.
