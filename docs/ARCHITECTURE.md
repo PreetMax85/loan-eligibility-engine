@@ -202,7 +202,7 @@ Prod path: private RDS + SSM port forwarding, RDS Proxy, Cognito, queue between 
 - D1 Presign endpoint: Lambda Function URL + shared secret. DECIDED.
 - D2 Tunnel: ngrok free static domain. DECIDED. VERIFIED 2026-10-15: free-plan static domain served the n8n login end-to-end.
 - D3 DB driver: psycopg 3 binary with COPY. DECIDED. Fallback: pg8000.
-- D4 Crawl sites: OPEN. 2 to 3 public pages, manual check first (DECISIONS.md, D12).
+- D4 Crawl sites: DECIDED (M3): ICICI https://www.icici.bank.in/personal-banking/loans/personal-loan, Axis https://www.axis.bank.in/loans/personal-loan, HDFC https://www.hdfc.bank.in/personal-loan. Final URLs after redirect, robots verified on the final hosts. Never www.hdfcbank.com (Cloudflare 403). Aggregators rejected: terms forbid scrapers, no numeric thresholds. See DECISIONS.md 19.
 - D5 LLM in n8n: DECIDED for testing. Gemini free-tier API key through the n8n Gemini chat model node. Swap the model sub-node to xAI Grok on rate limits. Claude later if needed. Google AI Pro does not include API credits.
 - D6 UI: local static page. DECIDED.
 

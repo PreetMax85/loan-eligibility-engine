@@ -64,7 +64,6 @@ Defense prep. For each decision: what we chose, why, what we rejected, where it 
 - Rejected: Firecrawl (paid at scale), full browser (only needed against anti-bot).
 - Fails when: a site blocks bots or changes layout. Handling: keep last good product, log the run, use cached HTML fixtures for the demo.
 - D4 OPEN: which 2 to 3 sites. A good set is one bank page, one comparison site (one page lists many lenders), and one fixture.
-
 ## 13. Matching pipeline
 - Rule: each stage only removes pairs, never adds. Stage 1 is a superset filter, so no true match is lost.
 - Stage 0: LLM extracts criteria once per product at crawl time. Stage 1: one SQL join for hard rules. Stage 2: LLM only for prose rules, per user bucket, cached. Stage 3: top N per user.
@@ -137,6 +136,23 @@ Defense prep. For each decision: what we chose, why, what we rejected, where it 
   key pasted in n8n UI by owner. Full chain on 5-row batch + 2 TEST products:
   `notified|5|5|0`, 10/10 matches stamped, B + C executions success. TEST rows
   cleaned (10k users, 0 products/matches).
+
+## 19. M3 Workflow A crawler notes (differed from plan)
+- D4 DECIDED: ICICI https://www.icici.bank.in/personal-banking/loans/personal-loan,
+  Axis https://www.axis.bank.in/loans/personal-loan,
+  HDFC https://www.hdfc.bank.in/personal-loan (final URLs after redirect; robots
+  verified on all three final hosts; canonical tags in saved HTML equal these URLs).
+  Rejected: BankBazaar/Paisabazaar/Wishfin (terms forbid scrapers, no numeric
+  thresholds). Never www.hdfcbank.com (Cloudflare 403).
+- Fixtures are the saved bank HTML files (~2.8MB), mounted read-only into n8n;
+  N8N_RESTRICT_FILE_ACCESS_TO jails file-node reads to /home/node/fixtures.
+- Set v3.5 has no array assignment: sources travel as a JSON string, expanded by
+  Fan-out Code. Schedule has no timezone field (container is UTC): daily 02:00
+  IST = cron `30 20 * * *`. Fixture mode still fires one GET per source to avoid
+  the boolean-If validation trap from M2c. Markers group by lender (unique per
+  source); Merge-append gathers them (empty branches resolve as skipped).
+- Repo JSON carries no credential ids by design (same as B/C); attach Loan RDS
+  + Gemini by hand in the UI, never in chat.
 
 ## Defense questions to rehearse
 

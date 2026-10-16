@@ -1,0 +1,921 @@
+{
+ "name": "A - loan discovery",
+ "nodes": [
+  {
+   "id": "a1111111-1111-4111-8111-111111111111",
+   "name": "Daily 2am IST",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    200,
+    180
+   ],
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "cronExpression",
+       "expression": "30 20 * * *"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "a2222222-2222-4222-8222-222222222222",
+   "name": "Manual run",
+   "type": "n8n-nodes-base.manualTrigger",
+   "typeVersion": 1,
+   "position": [
+    200,
+    420
+   ],
+   "parameters": {}
+  },
+  {
+   "id": "a3333333-3333-4333-8333-333333333333",
+   "name": "Config",
+   "type": "n8n-nodes-base.set",
+   "typeVersion": 3.5,
+   "position": [
+    420,
+    300
+   ],
+   "parameters": {
+    "mode": "manual",
+    "assignments": {
+     "assignments": [
+      {
+       "id": "cfg-1",
+       "name": "sources_json",
+       "type": "string",
+       "value": "[{\"lender\": \"ICICI Bank\", \"url\": \"https://www.icici.bank.in/personal-banking/loans/personal-loan\", \"fixture_file\": \"icici-personal-loan.html\"}, {\"lender\": \"Axis Bank\", \"url\": \"https://www.axis.bank.in/loans/personal-loan\", \"fixture_file\": \"axis-personal-loan.html\"}, {\"lender\": \"HDFC Bank\", \"url\": \"https://www.hdfc.bank.in/personal-loan\", \"fixture_file\": \"hdfc-personal-loan.html\"}]"
+      },
+      {
+       "id": "cfg-2",
+       "name": "use_fixtures",
+       "type": "boolean",
+       "value": false
+      }
+     ]
+    },
+    "includeOtherFields": false,
+    "options": {}
+   }
+  },
+  {
+   "id": "a4444444-4444-4444-8444-444444444444",
+   "name": "Fan out",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    640,
+    300
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "jsCode": "// Why: Set v3.5 has no array type, so sources travel as a JSON string; expand to one item per source here.\nconst cfg = $input.first().json;\nconst sources = JSON.parse(cfg.sources_json);\nconst useFx = cfg.use_fixtures === true;\nreturn sources.map(s => ({ json: { lender: s.lender, url: s.url, fixture_file: s.fixture_file, use_fixtures: useFx } }));"
+   }
+  },
+  {
+   "id": "a5555555-5555-4555-8555-555555555555",
+   "name": "Fetch page",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.5,
+   "position": [
+    860,
+    300
+   ],
+   "parameters": {
+    "method": "GET",
+    "url": "={{ $json.url }}",
+    "sendHeaders": true,
+    "headerParameters": {
+     "parameters": [
+      {
+       "name": "User-Agent",
+       "value": "loan-eligibility-takehome/0.1"
+      }
+     ]
+    },
+    "options": {
+     "timeout": 30000,
+     "redirect": {
+      "redirect": {
+       "followRedirects": true,
+       "maxRedirects": 5
+      }
+     },
+     "response": {
+      "response": {
+       "fullResponse": true,
+       "neverError": false,
+       "responseFormat": "text",
+       "outputPropertyName": "data"
+      }
+     }
+    }
+   },
+   "onError": "continueRegularOutput"
+  },
+  {
+   "id": "a6666666-6666-4666-8666-666666666666",
+   "name": "Route fetch",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1080,
+    300
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "jsCode": "// Why: HTTP node replaces input json with the response, so rejoin context from Fan out by index (1:1 order).\n// Fixture mode always fetches first (one wasted GET) to avoid a boolean-If node, whose boolean op failed validation in M2c.\nconst ctx = $('Fan out').all().map(i => i.json);\nreturn $input.all().map((r, idx) => {\n  const c = ctx[idx] || {};\n  const j = (r && r.json) || {};\n  const okLive = !c.use_fixtures && !j.error && j.statusCode === 200 && typeof j.data === 'string' && j.data.length > 0;\n  return { json: { lender: c.lender, url: c.url, fixture_file: c.fixture_file,\n    use_fixtures: !!c.use_fixtures, source_mode: okLive ? 'live' : 'fixture',\n    html: okLive ? j.data : null, need_fixture: okLive ? 0 : 1,\n    fetch_status: j.error ? 'error' : String(j.statusCode || 'no-response') } };\n});"
+   }
+  },
+  {
+   "id": "a7777777-7777-4777-8777-777777777777",
+   "name": "If fixture mode",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    1300,
+    300
+   ],
+   "parameters": {
+    "conditions": {
+     "combinator": "and",
+     "conditions": [
+      {
+       "id": "cond-fx",
+       "leftValue": "={{ Number($json.need_fixture) }}",
+       "rightValue": "0",
+       "operator": {
+        "type": "number",
+        "operation": "gt"
+       }
+      }
+     ],
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose"
+     }
+    },
+    "options": {},
+    "looseTypeValidation": false
+   }
+  },
+  {
+   "id": "a8888888-8888-4888-8888-888888888888",
+   "name": "Read fixture",
+   "type": "n8n-nodes-base.readWriteFile",
+   "typeVersion": 1,
+   "position": [
+    1520,
+    140
+   ],
+   "parameters": {
+    "operation": "read",
+    "fileSelector": "={{ '/home/node/fixtures/' + $json.fixture_file }}"
+   }
+  },
+  {
+   "id": "a9999999-9999-4999-8999-999999999999",
+   "name": "Fixture to text",
+   "type": "n8n-nodes-base.moveBinaryData",
+   "typeVersion": 1.1,
+   "position": [
+    1740,
+    140
+   ],
+   "parameters": {
+    "mode": "binaryToJson",
+    "setAllData": false,
+    "sourceKey": "data",
+    "destinationKey": "text",
+    "options": {}
+   }
+  },
+  {
+   "id": "a1010101-0101-4101-8101-101010101010",
+   "name": "Assemble source",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1960,
+    220
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "jsCode": "// Why: two inputs (If-false live items, fixture-text items). Fixture branch keeps Route json + adds text,\n// so html = text ?? live html. A failed source yields empty html but never stops the others.\nreturn $input.all().map(it => {\n  const j = it.json || {};\n  const fx = (typeof j.text === 'string' && j.text.length > 0) ? j.text : null;\n  return { json: { lender: j.lender, url: j.url, fixture_file: j.fixture_file,\n    source_mode: j.source_mode, fetch_status: j.fetch_status || '', html: fx || j.html || '' } };\n});"
+   }
+  },
+  {
+   "id": "a1111111-1111-4111-8111-111111111112",
+   "name": "Trim page",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2180,
+    220
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "jsCode": "// Why: pages are 0.5-1.4MB; the LLM needs keywords + the embedded JSON blobs (minIncome lives there, not in JSON-LD).\nconst KW = ['interest', 'per annum', 'eligibility', 'income', 'cibil', 'credit score', 'age', 'salaried', 'self-employed'];\nfunction trim(html) {\n  let kept = '';\n  const scripts = html.match(/<script[^>]*>([\\s\\S]*?)<\\/script>/gi) || [];\n  for (const s of scripts) { if (/minIncome|interestRate/i.test(s)) kept += '\\n' + s.replace(/<[^>]+>/g, ' '); }\n  let t = html.replace(/<script[\\s\\S]*?<\\/script>/gi, ' ').replace(/<style[\\s\\S]*?<\\/style>/gi, ' ')\n    .replace(/<(svg|nav|footer|header)[\\s\\S]*?<\\/\\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();\n  const low = t.toLowerCase();\n  const wins = [];\n  for (const k of KW) { let i = -1; while ((i = low.indexOf(k, i + 1)) !== -1) wins.push(t.slice(Math.max(0, i - 700), i + 700)); }\n  return (kept + '\\n---\\n' + wins.join('\\n---\\n')).replace(/\\s+/g, ' ').trim().slice(0, 20000);\n}\nreturn $input.all().map(it => {\n  const j = it.json || {};\n  const before = (j.html || '').length;\n  const trimmed = trim(j.html || '');\n  return { json: { lender: j.lender, url: j.url, fixture_file: j.fixture_file, source_mode: j.source_mode,\n    fetch_status: j.fetch_status, trimmed, chars_before: before, chars_after: trimmed.length } };\n});"
+   }
+  },
+  {
+   "id": "a1212121-2121-4121-8121-121212121212",
+   "name": "Hash trimmed",
+   "type": "n8n-nodes-base.crypto",
+   "typeVersion": 2,
+   "position": [
+    2400,
+    220
+   ],
+   "parameters": {
+    "action": "hash",
+    "type": "SHA256",
+    "value": "={{ $json.trimmed }}",
+    "dataPropertyName": "content_hash",
+    "encoding": "hex",
+    "binaryData": false
+   }
+  },
+  {
+   "id": "a1313131-3131-4131-8131-131313131313",
+   "name": "Check change",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.7,
+   "position": [
+    2620,
+    220
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "SELECT CASE WHEN EXISTS (SELECT 1 FROM loan_products WHERE source_url = $1 AND content_hash = $2) THEN 1 ELSE 0 END AS unchanged, $3 AS lender, $4 AS source_mode, $5 AS fixture_file, $6 AS url, $7 AS trimmed, $2 AS content_hash",
+    "options": {
+     "queryReplacement": "={{ [$json.url, $json.content_hash, $json.lender, $json.source_mode, $json.fixture_file, $json.url, $json.trimmed] }}"
+    }
+   }
+  },
+  {
+   "id": "a1414141-4141-4141-8141-141414141414",
+   "name": "If unchanged",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    2840,
+    220
+   ],
+   "parameters": {
+    "conditions": {
+     "combinator": "and",
+     "conditions": [
+      {
+       "id": "cond-un",
+       "leftValue": "={{ Number($json.unchanged) }}",
+       "rightValue": "0",
+       "operator": {
+        "type": "number",
+        "operation": "gt"
+       }
+      }
+     ],
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose"
+     }
+    },
+    "options": {},
+    "looseTypeValidation": false
+   }
+  },
+  {
+   "id": "a1515151-5151-4151-8151-151515151515",
+   "name": "Touch seen",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.7,
+   "position": [
+    3060,
+    80
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "UPDATE loan_products SET last_seen_at = now() WHERE source_url = $1 RETURNING lender",
+    "options": {
+     "queryReplacement": "={{ [$json.url] }}"
+    }
+   }
+  },
+  {
+   "id": "a1616161-6161-4161-8161-161616161616",
+   "name": "Mark unchanged",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    3280,
+    80
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "jsCode": "// Why: group Touch RETURNING rows by lender (lenders are unique per source); rejoin source_mode from Check change.\nconst modeByLender = {};\nfor (const c of $('Check change').all()) modeByLender[c.json.lender] = c.json.source_mode;\nconst byLender = {};\nfor (const it of $input.all()) { const l = it.json.lender; byLender[l] = (byLender[l] || 0) + 1; }\nreturn Object.entries(byLender).map(([lender, count]) => ({ json: { outcome: 'unchanged', lender, count, source_mode: modeByLender[lender] || '' } }));"
+   }
+  },
+  {
+   "id": "a1717171-7171-4171-8171-171717171717",
+   "name": "Extract products",
+   "type": "@n8n/n8n-nodes-langchain.chainLlm",
+   "typeVersion": 1.9,
+   "position": [
+    3060,
+    360
+   ],
+   "parameters": {
+    "promptType": "define",
+    "text": "={{ 'Extract personal-loan products stated on this bank page. Rules: only what the page states, null when absent, never guess. Plain numbers: rupees for income, percent for rates. conditional_rules = prose conditions on income, credit score, age or employment that are not a simple threshold (example: different minimum income by employment type). unverifiable_criteria = conditions on data we do not have (city, work experience, bank account, tenure). PAGE LENDER: ' + $json.lender + ' SOURCE: ' + $json.url + ' PAGE TEXT: ' + $json.trimmed }}",
+    "options": {}
+   },
+   "onError": "continueRegularOutput"
+  },
+  {
+   "id": "a1818181-8181-4181-8181-181818181818",
+   "name": "Product schema",
+   "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+   "typeVersion": 1.3,
+   "position": [
+    3280,
+    520
+   ],
+   "parameters": {
+    "schemaType": "manual",
+    "jsonSchema": "{\"type\":\"object\",\"properties\":{\"products\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"lender\":{\"type\":\"string\"},\"product_name\":{\"type\":\"string\"},\"interest_rate_min\":{\"type\":[\"number\",\"null\"]},\"interest_rate_max\":{\"type\":[\"number\",\"null\"]},\"min_income\":{\"type\":[\"integer\",\"null\"]},\"min_credit_score\":{\"type\":[\"integer\",\"null\"]},\"min_age\":{\"type\":[\"integer\",\"null\"]},\"max_age\":{\"type\":[\"integer\",\"null\"]},\"allowed_employment\":{\"type\":[\"array\",\"null\"],\"items\":{\"type\":\"string\",\"enum\":[\"Salaried\",\"Self-Employed\",\"Business\"]}},\"conditional_rules\":{\"type\":[\"string\",\"null\"]},\"unverifiable_criteria\":{\"type\":[\"string\",\"null\"]}},\"required\":[\"lender\",\"product_name\"],\"additionalProperties\":false}}},\"required\":[\"products\"],\"additionalProperties\":false}"
+   }
+  },
+  {
+   "id": "a1919191-9191-4191-8191-191919191919",
+   "name": "Google Gemini",
+   "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+   "typeVersion": 1.2,
+   "position": [
+    3060,
+    520
+   ],
+   "parameters": {
+    "modelName": {
+     "__rl": true,
+     "value": "models/gemini-2.5-flash",
+     "mode": "list"
+    },
+    "options": {
+     "temperature": 0
+    }
+   }
+  },
+  {
+   "id": "a2020202-0202-4202-8202-202020202020",
+   "name": "Validate products",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    3280,
+    360
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "jsCode": "// Why: never write LLM filler to Postgres. Rejects carry a reason; raw LLM JSON is kept in raw_criteria.\n// Context (source_url, content_hash) is rejoined from Check change by index (chain preserves 1:1 order).\nconst ENUM = ['Salaried', 'Self-Employed', 'Business'];\nconst ctx = $('Check change').all().map(i => i.json);\nfunction bad(p) {\n  if (!p.lender || !p.product_name) return 'empty lender or product_name';\n  const lo = p.interest_rate_min, hi = p.interest_rate_max;\n  if (lo != null && (lo < 1 || lo > 60)) return 'interest_rate_min out of 1-60';\n  if (hi != null && (hi < 1 || hi > 60)) return 'interest_rate_max out of 1-60';\n  if (lo != null && hi != null && lo > hi) return 'rate min over max';\n  if (p.min_credit_score != null && (p.min_credit_score < 300 || p.min_credit_score > 900)) return 'credit out of 300-900';\n  if (p.min_age != null && (p.min_age < 18 || p.min_age > 100)) return 'min_age out of 18-100';\n  if (p.max_age != null && (p.max_age < 18 || p.max_age > 100)) return 'max_age out of 18-100';\n  if (p.min_age != null && p.max_age != null && p.min_age > p.max_age) return 'age min over max';\n  if (p.min_income != null && p.min_income < 0) return 'negative income';\n  if (p.allowed_employment != null && !p.allowed_employment.every(e => ENUM.includes(e))) return 'bad employment enum';\n  return null;\n}\nreturn $input.all().flatMap((it, idx) => {\n  const c = ctx[idx] || {};\n  const base = { lender: c.lender || 'unknown', source_url: c.url || '', content_hash: c.content_hash || '' };\n  const j = (it && it.json) || {};\n  if (j.error) return [{ json: { ...base, valid: 0, product_name: '', reason: 'ERROR: ' + (j.error.message || 'llm failed') } }];\n  let products = j.products;\n  if (!Array.isArray(products) && typeof j.text === 'string') { try { products = JSON.parse(j.text).products; } catch (e) { products = null; } }\n  if (!Array.isArray(products)) return [{ json: { ...base, valid: 0, product_name: '', reason: 'ERROR: unparsable llm output' } }];\n  if (products.length === 0) return [{ json: { ...base, valid: 0, product_name: '', reason: 'no products extracted' } }];\n  return products.map(p => {\n    const reason = bad(p || {});\n    return { json: { valid: reason ? 0 : 1, reason: reason || '', lender: (p && p.lender) || base.lender,\n      product_name: (p && p.product_name) || '', interest_rate_min: p.interest_rate_min ?? null,\n      interest_rate_max: p.interest_rate_max ?? null, min_income: p.min_income ?? null,\n      min_credit_score: p.min_credit_score ?? null, min_age: p.min_age ?? null, max_age: p.max_age ?? null,\n      allowed_employment: p.allowed_employment ?? null, conditional_rules: p.conditional_rules ?? null,\n      unverifiable_criteria: p.unverifiable_criteria ?? null, raw_criteria: JSON.stringify(p),\n      source_url: base.source_url, content_hash: base.content_hash } };\n  });\n});"
+   }
+  },
+  {
+   "id": "a2121212-1212-4212-8212-212121212121",
+   "name": "If valid",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    3500,
+    360
+   ],
+   "parameters": {
+    "conditions": {
+     "combinator": "and",
+     "conditions": [
+      {
+       "id": "cond-va",
+       "leftValue": "={{ Number($json.valid) }}",
+       "rightValue": "0",
+       "operator": {
+        "type": "number",
+        "operation": "gt"
+       }
+      }
+     ],
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose"
+     }
+    },
+    "options": {},
+    "looseTypeValidation": false
+   }
+  },
+  {
+   "id": "a2222222-2222-4222-8222-222222222223",
+   "name": "Upsert products",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.7,
+   "position": [
+    3720,
+    280
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "INSERT INTO loan_products (lender, product_name, source_url, interest_rate_min, interest_rate_max, min_income, min_credit_score, min_age, max_age, allowed_employment, conditional_rules, unverifiable_criteria, raw_criteria, content_hash, is_active, last_seen_at) VALUES ($1,$2,$3,$4,$5,COALESCE($6,0),COALESCE($7,0),COALESCE($8,18),COALESCE($9,100),$10,$11,$12,$13,$14,true,now()) ON CONFLICT (lender, product_name) DO UPDATE SET source_url=EXCLUDED.source_url, interest_rate_min=EXCLUDED.interest_rate_min, interest_rate_max=EXCLUDED.interest_rate_max, min_income=EXCLUDED.min_income, min_credit_score=EXCLUDED.min_credit_score, min_age=EXCLUDED.min_age, max_age=EXCLUDED.max_age, allowed_employment=EXCLUDED.allowed_employment, conditional_rules=EXCLUDED.conditional_rules, unverifiable_criteria=EXCLUDED.unverifiable_criteria, raw_criteria=EXCLUDED.raw_criteria, content_hash=EXCLUDED.content_hash, is_active=true, last_seen_at=now() RETURNING lender, product_name",
+    "options": {
+     "queryReplacement": "={{ [$json.lender, $json.product_name, $json.source_url, $json.interest_rate_min, $json.interest_rate_max, $json.min_income, $json.min_credit_score, $json.min_age, $json.max_age, $json.allowed_employment, $json.conditional_rules, $json.unverifiable_criteria, $json.raw_criteria, $json.content_hash] }}"
+    }
+   }
+  },
+  {
+   "id": "a2323232-3232-4232-8232-232323232323",
+   "name": "Mark upserted",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    3940,
+    140
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "jsCode": "// Why: collapse Upsert RETURNING rows to one marker per lender; rejoin source_mode from Check change.\nconst modeByLender = {};\nfor (const c of $('Check change').all()) modeByLender[c.json.lender] = c.json.source_mode;\nconst byLender = {};\nfor (const it of $input.all()) { const l = it.json.lender; byLender[l] = (byLender[l] || 0) + 1; }\nreturn Object.entries(byLender).map(([lender, count]) => ({ json: { outcome: 'upserted', lender, count, source_mode: modeByLender[lender] || '' } }));"
+   }
+  },
+  {
+   "id": "a2424242-4242-4242-8242-242424242424",
+   "name": "Mark rejected",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    3720,
+    470
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "jsCode": "// Why: rejected (bad product, reason kept) vs error (llm failed, goes to errors[]) split by ERROR: prefix.\nconst modeByLender = {};\nfor (const c of $('Check change').all()) modeByLender[c.json.lender] = c.json.source_mode;\nconst groups = {};\nfor (const it of $input.all()) {\n  const j = it.json || {};\n  const isErr = String(j.reason || '').startsWith('ERROR:');\n  const k = (isErr ? 'error' : 'rejected') + '|' + (j.lender || 'unknown');\n  (groups[k] = groups[k] || { items: [], mode: '' }).items.push(j.product_name + ': ' + j.reason);\n  groups[k].mode = modeByLender[j.lender] || '';\n}\nreturn Object.entries(groups).map(([k, g]) => {\n  const [outcome, lender] = k.split('|');\n  return { json: { outcome, lender, count: g.items.length, reasons: g.items, source_mode: g.mode } };\n});"
+   }
+  },
+  {
+   "id": "a2525252-5252-4252-8252-252525252525",
+   "name": "Gather results",
+   "type": "n8n-nodes-base.merge",
+   "typeVersion": 3.2,
+   "position": [
+    4160,
+    220
+   ],
+   "parameters": {
+    "mode": "append"
+   }
+  },
+  {
+   "id": "a2626262-6262-4262-8262-262626262626",
+   "name": "Run summary",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    4380,
+    220
+   ],
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "jsCode": "// Why: single summary object; a failed source contributes an error marker, never stops the others,\n// and nothing here deactivates or deletes the last good product.\nconst markers = $input.all().map(i => i.json || {});\nconst lenders = [...new Set(markers.map(m => m.lender).filter(Boolean))];\nconst of = o => markers.filter(m => m.outcome === o);\nconst mode = m => m.source_mode === 'live' ? 'live' : 'fixture';\nconst liveL = [...new Set(markers.filter(m => mode(m) === 'live').map(m => m.lender))];\nconst fxL = [...new Set(markers.filter(m => mode(m) !== 'live').map(m => m.lender))];\nconst llmL = [...new Set(of('upserted').concat(of('rejected'), of('error')).map(m => m.lender))];\nreturn [{ json: { sources: lenders.length, fetched_live: liveL.length, fixture_fallbacks: fxL.length,\n  unchanged_skipped: of('unchanged').length, llm_calls: llmL.length,\n  products_upserted: of('upserted').reduce((a, m) => a + (m.count || 0), 0),\n  products_rejected: of('rejected').reduce((a, m) => a + (m.count || 0), 0),\n  errors: of('error').flatMap(m => (m.reasons || []).map(r => m.lender + ' ' + r)) } }];"
+   }
+  },
+  {
+   "id": "b1111111-1111-4111-8111-111111111111",
+   "name": "Note: Triggers + config",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    180,
+    60
+   ],
+   "parameters": {
+    "content": "## Triggers + config\nDaily 02:00 Asia/Kolkata = 20:30 UTC cron (container runs UTC, no tz field in trigger). Manual run for tests.\nConfig Set holds sources[] as a JSON string (Set v3.5 has no array type) + use_fixtures boolean. No $env anywhere (blocked by default).",
+    "height": 200,
+    "width": 420,
+    "color": 4
+   }
+  },
+  {
+   "id": "b2222222-2222-4222-8222-222222222222",
+   "name": "Note: Fetch + fixture fallback",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    840,
+    60
+   ],
+   "parameters": {
+    "content": "## Fetch + fixture fallback\nGET with takehome User-Agent, redirects followed, 30s timeout, continue-on-error. Non-200/error (or use_fixtures) falls back to the repo fixture; source_mode records live vs fixture. Fixture files are mounted read-only; one wasted GET in fixture mode avoids the boolean-If trap from M2c.",
+    "height": 200,
+    "width": 420,
+    "color": 4
+   }
+  },
+  {
+   "id": "b3333333-3333-4333-8333-333333333333",
+   "name": "Note: Trim + hash",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    2160,
+    60
+   ],
+   "parameters": {
+    "content": "## Trim + hash\nPages are 0.5-1.4MB: drop script/style/svg/nav/footer/header, keep script JSON blobs mentioning minIncome|interestRate (rates live there, not in JSON-LD), keep windows around eligibility keywords, cap 20k chars. SHA256 via the Crypto node (Code cannot require crypto).",
+    "height": 200,
+    "width": 420,
+    "color": 4
+   }
+  },
+  {
+   "id": "b4444444-4444-4444-8444-444444444444",
+   "name": "Note: Change check",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    2600,
+    60
+   ],
+   "parameters": {
+    "content": "## Change check\nSame source_url + content_hash seen before? Update last_seen_at only and skip the LLM (unchanged). Parameterized query; context rides in the SELECT so downstream never loses lender/url/hash.",
+    "height": 200,
+    "width": 420,
+    "color": 4
+   }
+  },
+  {
+   "id": "b5555555-5555-4555-8555-555555555555",
+   "name": "Note: LLM extract",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    3040,
+    200
+   ],
+   "parameters": {
+    "content": "## LLM extract\nChanged pages only. Basic LLM Chain + Gemini (temperature 0) + Structured Output Parser (manual JSON schema). Extract only what the page states, null when absent. Model name is editable here: swap if rate-limited. Bank page = one lender; never invent products.",
+    "height": 200,
+    "width": 420,
+    "color": 4
+   }
+  },
+  {
+   "id": "b6666666-6666-4666-8666-666666666666",
+   "name": "Note: Validate + upsert",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    3260,
+    200
+   ],
+   "parameters": {
+    "content": "## Validate + upsert\nRange/enum checks (rate 1-60, credit 300-900, age 18-100, employment enum); rejects carry a reason and are never written; raw LLM JSON kept in raw_criteria. Upsert on (lender, product_name); missing minimums fall back to table defaults via COALESCE, never 0-over-stated or null-into-NOT-NULL.",
+    "height": 200,
+    "width": 420,
+    "color": 4
+   }
+  },
+  {
+   "id": "b7777777-7777-4777-8777-777777777777",
+   "name": "Note: Summary",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    4140,
+    60
+   ],
+   "parameters": {
+    "content": "## Summary\nOne object per run: sources, live vs fixture, unchanged skips, LLM calls, upserted/rejected, errors. Markers group by lender (unique per source). A failed source lands in errors[], never stops the others, never touches the last good product.",
+    "height": 200,
+    "width": 420,
+    "color": 4
+   }
+  },
+  {
+   "id": "b8888888-8888-4888-8888-888888888888",
+   "name": "Note: Credentials (attach in UI)",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    3040,
+    440
+   ],
+   "parameters": {
+    "content": "## Credentials: attach by hand in the n8n UI, never in chat\nPostgres nodes use credential Loan RDS. Google Gemini node uses credential Gemini (paste the AI Studio key there). Repo JSON carries no credential ids by design.",
+    "height": 200,
+    "width": 420,
+    "color": 4
+   }
+  }
+ ],
+ "connections": {
+  "Daily 2am IST": {
+   "main": [
+    [
+     {
+      "node": "Config",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Manual run": {
+   "main": [
+    [
+     {
+      "node": "Config",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Config": {
+   "main": [
+    [
+     {
+      "node": "Fan out",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Fan out": {
+   "main": [
+    [
+     {
+      "node": "Fetch page",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Fetch page": {
+   "main": [
+    [
+     {
+      "node": "Route fetch",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Route fetch": {
+   "main": [
+    [
+     {
+      "node": "If fixture mode",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "If fixture mode": {
+   "main": [
+    [
+     {
+      "node": "Read fixture",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Assemble source",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Read fixture": {
+   "main": [
+    [
+     {
+      "node": "Fixture to text",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Fixture to text": {
+   "main": [
+    [
+     {
+      "node": "Assemble source",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Assemble source": {
+   "main": [
+    [
+     {
+      "node": "Trim page",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Trim page": {
+   "main": [
+    [
+     {
+      "node": "Hash trimmed",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Hash trimmed": {
+   "main": [
+    [
+     {
+      "node": "Check change",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Check change": {
+   "main": [
+    [
+     {
+      "node": "If unchanged",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "If unchanged": {
+   "main": [
+    [
+     {
+      "node": "Touch seen",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Extract products",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Touch seen": {
+   "main": [
+    [
+     {
+      "node": "Mark unchanged",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Mark unchanged": {
+   "main": [
+    [
+     {
+      "node": "Gather results",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Extract products": {
+   "main": [
+    [
+     {
+      "node": "Validate products",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ],
+   "ai_languageModel": [
+    [
+     {
+      "node": "Google Gemini",
+      "type": "ai_languageModel",
+      "index": 0
+     }
+    ]
+   ],
+   "ai_outputParser": [
+    [
+     {
+      "node": "Product schema",
+      "type": "ai_outputParser",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Validate products": {
+   "main": [
+    [
+     {
+      "node": "If valid",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "If valid": {
+   "main": [
+    [
+     {
+      "node": "Upsert products",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Mark rejected",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Upsert products": {
+   "main": [
+    [
+     {
+      "node": "Mark upserted",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Mark upserted": {
+   "main": [
+    [
+     {
+      "node": "Gather results",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Mark rejected": {
+   "main": [
+    [
+     {
+      "node": "Gather results",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Gather results": {
+   "main": [
+    [
+     {
+      "node": "Run summary",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1"
+ }
+}

@@ -31,5 +31,10 @@ services:
       DB_POSTGRESDB_PASSWORD: n8n # must match n8n-postgres above
       N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY} # from .env; back it up day one
       WEBHOOK_URL: ${N8N_WEBHOOK_URL} # from .env; Production URL after tunnel is up
+      # Why: Workflow A reads demo fixtures through the Files node when a bank page
+      # fetch fails (or use_fixtures is on). The mount is read-only and the env var
+      # below jails file-node access to this dir, so workflows cannot read n8n internals.
+      N8N_RESTRICT_FILE_ACCESS_TO: /home/node/fixtures
     volumes:
       - ./n8n-data:/home/node/.n8n # persists keys/workflows; gitignored
+      - ./fixtures:/home/node/fixtures:ro # Workflow A demo fixtures, read-only
