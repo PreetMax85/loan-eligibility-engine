@@ -303,9 +303,9 @@
    ],
    "parameters": {
     "operation": "executeQuery",
-    "query": "UPDATE loan_products SET last_seen_at = now() WHERE source_url = $1 RETURNING lender",
+    "query": "UPDATE loan_products SET last_seen_at = now() WHERE source_url = $1 AND content_hash = $2 RETURNING lender",
     "options": {
-     "queryReplacement": "={{ [$json.url] }}"
+     "queryReplacement": "={{ [$json.url, $json.content_hash] }}"
     }
    }
   },
