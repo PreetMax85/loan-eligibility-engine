@@ -133,6 +133,10 @@ Defense prep. For each decision: what we chose, why, what we rejected, where it 
 - Post-rotation `sls deploy` (49s) pushed the new UPLOAD_SECRET + real tunnel
   webhook URL; re-verified with a 5-row batch: presign 200, S3 204,
   `matched|5|5|0`, then deleted the 5 users + batch row (10k intact).
+- SES live: dedicated `loan-engine-n8n-ses` user (send-only inline policy),
+  key pasted in n8n UI by owner. Full chain on 5-row batch + 2 TEST products:
+  `notified|5|5|0`, 10/10 matches stamped, B + C executions success. TEST rows
+  cleaned (10k users, 0 products/matches).
 
 ## Defense questions to rehearse
 
