@@ -207,7 +207,7 @@
    ],
    "parameters": {
     "mode": "runOnceForAllItems",
-    "jsCode": "// Why: two inputs (If-false live items, fixture-text items). Fixture branch keeps Route json + adds text,\n// so html = text ?? live html. A failed source yields empty html but never stops the others.\nreturn $input.all().map(it => {\n  const j = it.json || {};\n  const fx = (typeof j.text === 'string' && j.text.length > 0) ? j.text : null;\n  return { json: { lender: j.lender, url: j.url, fixture_file: j.fixture_file,\n    source_mode: j.source_mode, fetch_status: j.fetch_status || '', html: fx || j.html || '' } };\n});"
+    "jsCode": "// Why: two inputs (If-false live items, fixture-text items). moveBinaryData can drop\n// input json, so fixture-branch items rejoin context from Route fetch by position among\n// need_fixture items (If preserves order, so the k-th fixture item matches the k-th\n// need_fixture context). Live-branch items already carry context.\nconst ctxFx = $('Route fetch').all().map(i => i.json || {}).filter(c => c.need_fixture === 1);\nlet k = 0;\nreturn $input.all().map(it => {\n  const j = it.json || {};\n  let c = j;\n  if (!j.lender && typeof j.text === 'string' && j.text.length > 0) { c = ctxFx[k++] || {}; }\n  const fx = (typeof j.text === 'string' && j.text.length > 0) ? j.text : null;\n  return { json: { lender: c.lender, url: c.url, fixture_file: c.fixture_file,\n    source_mode: c.source_mode, fetch_status: j.fetch_status || c.fetch_status || '', html: fx || j.html || '' } };\n});"
    }
   },
   {
@@ -821,20 +821,24 @@
       "index": 0
      }
     ]
-   ],
+   ]
+  },
+  "Google Gemini": {
    "ai_languageModel": [
     [
      {
-      "node": "Google Gemini",
+      "node": "Extract products",
       "type": "ai_languageModel",
       "index": 0
      }
     ]
-   ],
+   ]
+  },
+  "Product schema": {
    "ai_outputParser": [
     [
      {
-      "node": "Product schema",
+      "node": "Extract products",
       "type": "ai_outputParser",
       "index": 0
      }
