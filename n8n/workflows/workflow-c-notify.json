@@ -1,0 +1,843 @@
+{
+  "connections": {
+    "Build emails": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Guard aliases",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Shape error",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Claim batch": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Claim check",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Shape error",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Claim check": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "If claimed",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Shape error",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Select recipients",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Shape error",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Finish notify": {
+      "main": [
+        [],
+        [
+          {
+            "index": 0,
+            "node": "Shape error",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Guard aliases": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send via SES",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Shape error",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "If claimed": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Config",
+            "type": "main"
+          }
+        ],
+        []
+      ]
+    },
+    "If recipients": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Build emails",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Notify summary",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "If valid uuid": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Respond accepted",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Respond rejected",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Loan notify webhook": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Validate batch",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Manual trigger": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Test batch",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Mark notified": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Notify summary",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Shape error",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Notify summary": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Finish notify",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Shape error",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Respond accepted": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Claim batch",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Select recipients": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "If recipients",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Shape error",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send via SES": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Split sent",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Shape error": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Set failed",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Split sent": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Mark notified",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Shape error",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Test batch": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Claim batch",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Validate batch": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "If valid uuid",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "name": "C - loan notify M5",
+  "nodes": [
+    {
+      "id": "c5000000-0000-4000-8000-000000000001",
+      "name": "Loan notify webhook",
+      "parameters": {
+        "authentication": "headerAuth",
+        "httpMethod": "POST",
+        "options": {},
+        "path": "loan-notify",
+        "responseMode": "responseNode"
+      },
+      "position": [
+        240,
+        300
+      ],
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "webhookId": "c-loan-notify-m5"
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000002",
+      "name": "Manual trigger",
+      "parameters": {},
+      "position": [
+        240,
+        100
+      ],
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000003",
+      "name": "Test batch",
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "tbatch-1",
+              "name": "batch_id",
+              "type": "string",
+              "value": "00000000-0000-4000-8000-000000000000"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "mode": "manual",
+        "options": {}
+      },
+      "position": [
+        460,
+        100
+      ],
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000004",
+      "name": "Validate batch",
+      "parameters": {
+        "jsCode": "// Why: flag, never throw, so a bad uuid gets a clean reject response (no 500) and nothing downstream runs.\nconst body = $input.first().json.body ?? $input.first().json;\nconst batchId = body.batch_id;\nconst UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\nconst valid = (typeof batchId === 'string' && UUID_RE.test(batchId)) ? 1 : 0;\nreturn [{ json: { batch_id: valid ? batchId : null, valid } }];",
+        "mode": "runOnceForAllItems"
+      },
+      "position": [
+        460,
+        300
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000005",
+      "name": "If valid uuid",
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-uuid",
+              "leftValue": "={{ Number($json.valid) }}",
+              "operator": {
+                "operation": "gt",
+                "type": "number"
+              },
+              "rightValue": "0"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        },
+        "looseTypeValidation": false,
+        "options": {}
+      },
+      "position": [
+        680,
+        300
+      ],
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000006",
+      "name": "Respond accepted",
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ ({accepted: true, batch_id: $json.batch_id}) }}"
+      },
+      "position": [
+        900,
+        300
+      ],
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000007",
+      "name": "Respond rejected",
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ ({accepted: false}) }}"
+      },
+      "position": [
+        900,
+        500
+      ],
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000008",
+      "name": "Claim batch",
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "queryReplacement": "={{ [$json.batch_id] }}"
+        },
+        "query": "UPDATE upload_batches SET status = 'notified', updated_at = now() WHERE batch_id = $1 AND status = 'matched' RETURNING batch_id"
+      },
+      "position": [
+        1120,
+        300
+      ],
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000009",
+      "name": "Claim check",
+      "parameters": {
+        "jsCode": "// Why: Claim returns 0 rows on a duplicate or wrong-state trigger, so this barrier always emits exactly 1 item; claimed 0 stops quietly downstream (accepted was already sent). Works for both webhook and manual paths.\nfunction ref(n) { try { return $(n).first().json; } catch (e) { return null; } }\nconst v = ref('Validate batch') || ref('Test batch') || {};\nconst batchId = v.batch_id || 'unknown';\nconst items = $input.all();\nconst r = items.length ? items[0].json : {};\nconst claimed = (r.batch_id === batchId) ? 1 : 0;\nreturn [{ json: { batch_id: batchId, claimed } }];",
+        "mode": "runOnceForAllItems"
+      },
+      "position": [
+        1340,
+        300
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000010",
+      "name": "If claimed",
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-claim",
+              "leftValue": "={{ Number($json.claimed) }}",
+              "operator": {
+                "operation": "gt",
+                "type": "number"
+              },
+              "rightValue": "0"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        },
+        "looseTypeValidation": false,
+        "options": {}
+      },
+      "position": [
+        1560,
+        300
+      ],
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000011",
+      "name": "Config",
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-batch",
+              "name": "batch_id",
+              "type": "string",
+              "value": "={{ $json.batch_id }}"
+            },
+            {
+              "id": "cfg-topn",
+              "name": "TOP_N",
+              "type": "number",
+              "value": 3
+            },
+            {
+              "id": "cfg-demolimit",
+              "name": "DEMO_LIMIT",
+              "type": "number",
+              "value": 2
+            },
+            {
+              "id": "cfg-sender",
+              "name": "SENDER",
+              "type": "string",
+              "value": "SENDER@example.com"
+            },
+            {
+              "id": "cfg-aliaslocal",
+              "name": "ALIAS_LOCAL",
+              "type": "string",
+              "value": "testalias"
+            },
+            {
+              "id": "cfg-aliastags",
+              "name": "ALIAS_TAGS",
+              "type": "string",
+              "value": "[\"one\", \"two\"]"
+            },
+            {
+              "id": "cfg-region",
+              "name": "REGION",
+              "type": "string",
+              "value": "ap-south-1"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "mode": "manual",
+        "options": {}
+      },
+      "position": [
+        1780,
+        300
+      ],
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000012",
+      "name": "Select recipients",
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "queryReplacement": "={{ [$json.batch_id, $json.TOP_N, $json.DEMO_LIMIT] }}"
+        },
+        "query": "WITH ranked AS (SELECT m.user_id, m.product_id, u.name, u.email, p.lender, p.product_name, p.interest_rate_min, p.interest_rate_max, p.unverifiable_criteria, ROW_NUMBER() OVER (PARTITION BY m.user_id ORDER BY p.interest_rate_min ASC NULLS LAST, p.product_id) AS rn FROM matches m JOIN users u ON u.user_id = m.user_id JOIN loan_products p ON p.product_id = m.product_id WHERE u.upload_batch_id = $1 AND m.status = 'confirmed' AND m.notified_at IS NULL), topn AS (SELECT * FROM ranked WHERE rn <= $2), users_all AS (SELECT DISTINCT user_id FROM ranked), capped AS (SELECT user_id FROM users_all ORDER BY user_id LIMIT $3), chosen AS (SELECT t.* FROM topn t JOIN capped c USING (user_id)) SELECT (SELECT count(*)::int FROM users_all) AS users_with_matches, (SELECT count(*)::int FROM capped) AS users_selected, (SELECT count(*)::int FROM users_all) - (SELECT count(*)::int FROM capped) AS users_skipped_by_cap, coalesce((SELECT json_agg(chosen) FROM chosen), '[]'::json) AS recipients"
+      },
+      "position": [
+        2000,
+        300
+      ],
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000013",
+      "name": "If recipients",
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-recip",
+              "leftValue": "={{ Number($json.users_selected) }}",
+              "operator": {
+                "operation": "gt",
+                "type": "number"
+              },
+              "rightValue": "0"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          }
+        },
+        "looseTypeValidation": false,
+        "options": {}
+      },
+      "position": [
+        2220,
+        300
+      ],
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000014",
+      "name": "Build emails",
+      "parameters": {
+        "jsCode": "// Why: group the capped SQL rows per user here by explicit user_id key (never positional index across streams); rewrite recipients to SES-verified test aliases; mask the real address in the footer; escape every DB value in HTML.\nfunction esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;'); }\nfunction mask(email) { const e = String(email || ''); const i = e.indexOf('@'); if (i < 1) return '***'; return e[0] + '***' + e.slice(i); }\nconst cfg = $('Config').first().json;\nconst sel = $input.first().json;\nconst batchId = cfg.batch_id;\nconst topN = Number(cfg.TOP_N);\nconst tags = JSON.parse(cfg.ALIAS_TAGS);\nconst rows = [...(sel.recipients ?? [])].sort((a, b) => String(a.user_id).localeCompare(String(b.user_id)));\nconst byUser = new Map();\nfor (const r of rows) {\n  if (!byUser.has(r.user_id)) byUser.set(r.user_id, { name: r.name, email: r.email, products: [] });\n  byUser.get(r.user_id).products.push(r);\n}\nreturn [...byUser.entries()].map(([userId, u], i) => {\n  const tag = tags[i % tags.length];\n  const toAlias = cfg.ALIAS_LOCAL + '+' + tag + '@gmail.com';\n  const shown = u.products.slice(0, topN);\n  const unver = [...new Set(u.products.map((p) => p.unverifiable_criteria).filter(Boolean))];\n  const verifyLine = unver.length ? ('Subject to lender verification: ' + unver.join('; ')) : '';\n  const subject = 'You matched ' + u.products.length + ' loan option(s)';\n  const text = 'Hello ' + u.name + ',\\n\\nBased on your profile you matched:\\n' + shown.map((p) => '- ' + p.lender + ' ' + p.product_name + ': ' + (p.interest_rate_min ?? '?') + '%-' + (p.interest_rate_max ?? '?') + '%').join('\\n') + '\\n' + (verifyLine ? verifyLine + '\\n' : '') + '\\nDemo email. Intended recipient on file: ' + mask(u.email) + '. Sent to a test alias.\\nBatch ' + batchId;\n  const html = '<p>Hello ' + esc(u.name) + ',</p><p>Based on your profile you matched:</p><ul>' + shown.map((p) => '<li>' + esc(p.lender) + ' ' + esc(p.product_name) + ': ' + esc(p.interest_rate_min) + '%-' + esc(p.interest_rate_max) + '%</li>').join('') + '</ul>' + (verifyLine ? '<p>' + esc(verifyLine) + '</p>' : '') + '<p>Demo email. Intended recipient on file: ' + esc(mask(u.email)) + '. Sent to a test alias.</p><p>Batch ' + esc(batchId) + '</p>';\n  return { json: { batch_id: batchId, user_id: userId, to_alias: toAlias, subject, text, html, product_ids: u.products.map((p) => Number(p.product_id)) } };\n});",
+        "mode": "runOnceForAllItems"
+      },
+      "position": [
+        2440,
+        300
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000015",
+      "name": "Guard aliases",
+      "parameters": {
+        "jsCode": "// Why: assignment rule - never email CSV addresses. Only verified SES test aliases may pass. Throws (fatal, run goes to Set failed) so a bad recipient can never be bypassed downstream.\nconst cfg = $('Config').first().json;\nconst tags = JSON.parse(cfg.ALIAS_TAGS);\nconst tagAlt = tags.map((t) => String(t).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')).join('|');\nconst re = new RegExp('^[^@]+\\\\+(' + tagAlt + ')@gmail\\\\.com$');\nconst bad = $input.all().map((i) => i.json.to_alias).filter((a) => !re.test(String(a)));\nif (bad.length) throw new Error('Guard aliases: non-alias recipient blocked: ' + bad.join(', '));\nreturn $input.all();",
+        "mode": "runOnceForAllItems"
+      },
+      "position": [
+        2660,
+        300
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000016",
+      "name": "Send via SES",
+      "parameters": {
+        "body": "={{ $json.text }}",
+        "fromEmail": "={{ $('Config').first().json.SENDER }}",
+        "isBodyHtml": false,
+        "operation": "send",
+        "options": {},
+        "resource": "email",
+        "subject": "={{ $json.subject }}",
+        "toAddresses": "={{ [$json.to_alias] }}"
+      },
+      "position": [
+        2880,
+        300
+      ],
+      "type": "n8n-nodes-base.awsSes",
+      "typeVersion": 1,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000017",
+      "name": "Split sent",
+      "parameters": {
+        "jsCode": "// Why: SES node replaces item.json with SendEmailResponse on success, or {error:...} when continueRegularOutput is active. Check both item.error and item.json.error to identify failed sends so Mark notified only stamps real successes. If all failed, emit sentinel so pipeline reaches Finish notify.\nconst inputs = $('Guard aliases').all();\nconst sent = [];\nfor (let i = 0; i < $input.all().length; i++) {\n  const item = $input.all()[i];\n  if (item.error || (item.json && item.json.error)) continue;\n  const pairIdx = item.pairedItem ? (item.pairedItem.item ?? i) : i;\n  const orig = inputs[pairIdx] ? inputs[pairIdx].json : {};\n  sent.push({\n    json: {\n      ...orig,\n      ses_message_id: (item.json && item.json.SendEmailResponse && item.json.SendEmailResult) ? item.json.SendEmailResponse.SendEmailResult.MessageId : null\n    }\n  });\n}\nif (sent.length === 0) {\n  return [{ json: { user_id: '00000000-0000-0000-0000-000000000000', product_ids: [] } }];\n}\nreturn sent;",
+        "mode": "runOnceForAllItems"
+      },
+      "position": [
+        3100,
+        300
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000018",
+      "name": "Mark notified",
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "queryReplacement": "={{ [$json.user_id, $json.product_ids] }}"
+        },
+        "query": "UPDATE matches SET notified_at = now() WHERE user_id = $1 AND product_id = ANY($2) AND notified_at IS NULL"
+      },
+      "position": [
+        3320,
+        300
+      ],
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000019",
+      "name": "Notify summary",
+      "parameters": {
+        "jsCode": "// Why: pg outputs are driver rows ({success:true}), not the notify contract, so rebuild counts here from absolute refs only (never $input: this barrier also runs on the empty path and when all sends failed). Sentinel user_id is excluded from emailed count.\nfunction ref(n) { try { return $(n).first().json; } catch (e) { return null; } }\nfunction all(n) { try { return $(n).all(); } catch (e) { return []; } }\nconst v = ref('Validate batch') || ref('Test batch') || {};\nconst cfg = ref('Config') || {};\nconst sel = ref('Select recipients') || {};\nconst built = all('Build emails').length;\nconst emailed = all('Split sent').filter(i => i.json && i.json.user_id && i.json.user_id !== '00000000-0000-0000-0000-000000000000').length;\nreturn [{ json: { batch_id: v.batch_id || null, users_with_matches: Number(sel.users_with_matches || 0), users_selected: Number(sel.users_selected || 0), users_skipped_by_cap: Number(sel.users_skipped_by_cap || 0), users_emailed: emailed, emails_failed: built - emailed, demo_limit: Number(cfg.DEMO_LIMIT || 0), top_n: Number(cfg.TOP_N || 0) } }];",
+        "mode": "runOnceForAllItems"
+      },
+      "position": [
+        3540,
+        300
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000020",
+      "name": "Finish notify",
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "queryReplacement": "={{ [$json.batch_id, $json.users_emailed, $json.emails_failed, $json.demo_limit, $json.top_n, $json.users_with_matches, $json.users_selected, $json.users_skipped_by_cap] }}"
+        },
+        "query": "UPDATE upload_batches SET status = CASE WHEN $3::int > 0 THEN 'matched' ELSE 'notified' END, stats = coalesce(stats, '{}'::jsonb) || jsonb_build_object('notify', jsonb_build_object('users_emailed', $2::int, 'emails_failed', $3::int, 'demo_limit', $4::int, 'top_n', $5::int, 'users_with_matches', $6::int, 'users_selected', $7::int, 'skipped_by_cap', $8::int)), updated_at = now() WHERE batch_id = $1"
+      },
+      "position": [
+        3760,
+        300
+      ],
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000021",
+      "name": "Shape error",
+      "parameters": {
+        "jsCode": "// Why: node-level error text lives at item .error (invisible to $json); read it here once so Set failed stores real messages.\nvar batchId = 'unknown';\ntry { batchId = ($('Validate batch').first().json.batch_id || $('Test batch').first().json.batch_id) || batchId; } catch (e0) { try { batchId = $('Test batch').first().json.batch_id || batchId; } catch (e1) {} }\nvar msg = 'unknown error';\ntry {\n  var it = $input.all()[0] || {};\n  var e = it.error;\n  if (typeof e === 'string' && e) msg = e;\n  else if (e && (e.message || e.description)) msg = String(e.message || e.description);\n  else if (it.json && typeof it.json.error === 'string' && it.json.error) msg = it.json.error;\n  else if (it.json && it.json.error && it.json.error.message) msg = String(it.json.error.message);\n  else if (it.json && it.json.message) msg = String(it.json.message);\n} catch (e1) {}\nreturn [{ json: { batch_id: batchId, err: msg } }];",
+        "mode": "runOnceForAllItems"
+      },
+      "position": [
+        2440,
+        620
+      ],
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000022",
+      "name": "Set failed",
+      "parameters": {
+        "operation": "executeQuery",
+        "options": {
+          "queryReplacement": "={{ [$json.batch_id, $json.err] }}"
+        },
+        "query": "UPDATE upload_batches SET status = 'failed', error = $2, updated_at = now() WHERE batch_id = $1"
+      },
+      "position": [
+        2440,
+        780
+      ],
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000030",
+      "name": "Setup note",
+      "parameters": {
+        "content": "## C setup (once, by hand in n8n UI)\n1. Attach `RDS loan app` on every Postgres node (Claim, Select, Mark, Finish, Set failed).\n2. Attach `Loan webhook secret` (header X-Webhook-Secret) on: Loan notify webhook.\n3. Fill Config values: SENDER (verified SES sender), ALIAS_LOCAL + ALIAS_TAGS (verified +tag aliases), REGION ap-south-1.\n4. Attach `AWS SES` credential (ap-south-1, ses:SendEmail-only key) on Send via SES.\n5. Deactivate the old M2c `C - loan notify` workflow (same loan-notify path), then Publish this one.\nRepo JSON carries no credential ids by design. Real CSV addresses are never used: Guard aliases throws on anything but +tag aliases.",
+        "height": 360,
+        "width": 440
+      },
+      "position": [
+        240,
+        -220
+      ],
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000031",
+      "name": "Entry note",
+      "parameters": {
+        "content": "Entry: webhook (header auth, immediate 200 via Respond) or Manual trigger + Test batch (placeholder uuid, replace before manual run). Validate flags bad uuids to Respond rejected. Claim is an atomic conditional UPDATE (matched/notified only): duplicates and wrong-state batches stop quietly. notified_at IS NULL is the second guard.",
+        "height": 280,
+        "width": 420
+      },
+      "position": [
+        900,
+        -220
+      ],
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000032",
+      "name": "Select note",
+      "parameters": {
+        "content": "Select: scoped by users.upload_batch_id (NOT matches.batch_id), confirmed + notified_at IS NULL, ranked per user by lowest rate, rank <= TOP_N, capped to DEMO_LIMIT users. Also returns users_with_matches / users_selected / users_skipped_by_cap. Empty selection still finishes with zeros.",
+        "height": 280,
+        "width": 420
+      },
+      "position": [
+        1780,
+        -220
+      ],
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000033",
+      "name": "Build note",
+      "parameters": {
+        "content": "Build: groups rows per user by explicit user_id, rewrites each recipient to ALIAS_LOCAL+TAG alias, escapes all DB values in HTML, adds the lender-verification line when present, masks the real address in the footer. Guard aliases throws on any non-alias To (fatal, not skippable).",
+        "height": 280,
+        "width": 420
+      },
+      "position": [
+        2440,
+        -220
+      ],
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1
+    },
+    {
+      "id": "c5000000-0000-4000-8000-000000000034",
+      "name": "Send note",
+      "parameters": {
+        "content": "Send: SES per user, continue-on-error per item. Split sent keeps only successes; failures stay notified_at NULL so a re-run retries them. Notify summary rebuilds counts from absolute refs (never positional pairing). Finish sets batch notified + stats.notify. Any node error -> Shape error -> Set failed.",
+        "height": 280,
+        "width": 420
+      },
+      "position": [
+        3100,
+        -220
+      ],
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
