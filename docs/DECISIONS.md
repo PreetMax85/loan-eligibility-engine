@@ -233,7 +233,24 @@ Defense prep. For each decision: what we chose, why, what we rejected, where it 
   185 users, 5 batches, 17 verdicts, TEST product). Real data untouched
   (10k users, 16778 matches, 3 products).
 
-## 22. LLM fallback: Grok, not Groq (DECIDED, not built)
+## 22. v2 review + single-flight Final (differed from plan)
+- v2 Gemini review: HOLD was fair. Verdicts-done guard was necessary but
+  insufficient (Code runs on empty done-output); sample 503s must not touch
+  primary status (data path fatal, QA path non-fatal); tally keys need init
+  on retry, not just cleanup on success.
+- New invariant from live evidence: Merge never synchronizes async branches
+  in loops (fires per arrival); loop-done re-fires on loop-back revisits, so
+  the sample tail ran 3x (results still exact: tally sums excluded
+  error-path zeros, idempotent Apply/Final). Single-flight enforced by an
+  atomic conditional UPDATE (Final gate: first wave passes, later waves match
+  0 rows) - proven in psql (1 row, then UPDATE 0, UPDATE 0). Without it,
+  enabling Workflow C would triple-fire notify webhooks.
+- Proof (exec 63): Verdicts done x1, Read tally x3 (gate-collapsed to one
+  Final), Set failed x0, status never flipped mid-run, agreement 100
+  persisted, llm_calls 57 exact, claim-stop re-run 192->192. Scratch cleaned
+  (192 matches, 60 users, batch, 7 verdicts, TEST product).
+
+## 23. LLM fallback: Grok, not Groq (DECIDED, not built)
 - Groq free (Oct 2026 sources): 30 RPM / 1K req-day / 8K TPM on
   gpt-oss-20b/120b + qwen models, no card. Fits our shape (12 RPM paced,
   ~200 tokens/call, ~60-250 calls/run = ~4-16 runs/day).
