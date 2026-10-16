@@ -189,13 +189,38 @@ Prod path: private RDS + SSM port forwarding, RDS Proxy, Cognito, queue between 
 | What breaks | Effect | Handling |
 |---|---|---|
 | S3 event delivered twice or Lambda retries | Duplicate load | Batch claim checks status: `loading`/`loaded` exits quiet (redelivery), `failed` reprocesses (retry). Upsert is idempotent |
-| n8n or tunnel is down | Webhook fails | Lambda retries, then onFailure DLQ. Batch stays `loaded`. Replay by hand |
+| n8n or tunnel is down | Webhook fails | Lambda retries, fails in CloudWatch. Batch stays `loaded`. Replay with `make replay-notify BATCH=<uuid>` |
 | Webhook delivered twice | Duplicate matches | UNIQUE (user_id, product_id), DO NOTHING |
 | Home IP changes | n8n cannot reach RDS | Update the SG rule. Checklist item before demo |
 | Tunnel URL changes (quick tunnels) | Lambda posts to dead URL | Static domain (D2) or update Lambda env |
 | Crawled site changes layout | Extraction fails validation | Row rejected, last good product kept, run logged |
 | SES still sandboxed | Unverified recipient rejected | Verify sender and every alias in ap-south-1 |
 | CSV far larger than 10k rows | Lambda 15 min timeout | Scale path: split by byte range, fan out via SQS, or Glue. Not built |
+
+### Stuck-batch recovery
+
+When abnormal interruptions occur (Lambda OOM/timeout, n8n crash, or network severance), a batch can become stuck in a transitional status (`loading` or `matching`):
+
+1. **Stuck in `loading`** (ingest died before setting `loaded` or `failed`):
+   Ingest only reprocesses existing batches if status is `failed` (see section 4). Mark it `failed` so S3 retry or re-upload can proceed:
+   ```sql
+   UPDATE upload_batches
+   SET status = 'failed', error = 'manual recovery: stuck in loading'
+   WHERE batch_id = '<uuid>' AND status = 'loading';
+   ```
+
+2. **Stuck in `matching` or notify dropped** (n8n was offline or matching aborted):
+   Reset status back to `loaded` and re-invoke the notify Lambda:
+   ```sql
+   UPDATE upload_batches
+   SET status = 'loaded', error = 'manual recovery: reset to loaded'
+   WHERE batch_id = '<uuid>' AND status = 'matching';
+   ```
+   Then trigger the notify Lambda using the destination payload shape:
+   ```bash
+   make replay-notify BATCH=<uuid>
+   ```
+
 
 ## 9. Decisions
 

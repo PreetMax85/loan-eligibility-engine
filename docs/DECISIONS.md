@@ -266,6 +266,13 @@ Defense prep. For each decision: what we chose, why, what we rejected, where it 
   the agreement metric after any swap (different judge, different verdicts).
 - xAI Grok stays second fallback (needs $5 prepaid before any free calls).
 
+## 24. System limits, sizing, and cost controls
+- **Lambda Concurrency & Account Limits**: Account concurrency limit is capped at 10. In AWS, setting `reservedConcurrency` requires at least 10 unreserved concurrent executions to remain across the entire account. Setting ANY reservation on an account with a limit of 10 causes deployment failure (`UnreservedConcurrentExecutions cannot be less than 10`). Concurrency is handled operationally: demo uploads are single-flight (one batch at a time), which avoids concurrency spikes. Prod path: request a quota increase and set reserved concurrency plus an SQS buffer.
+- **Single DB Connection per Container**: Ingest Lambda maintains a single module-level connection per warm container (`autocommit=True`, SSL forced). A stale handle check reconnects if RDS drops idle sessions. This keeps Postgres connections minimal without needing a paid RDS Proxy ($15+/mo).
+- **RDS Sizing (Free Tier)**: `db.t4g.micro` (burstable Arm, 1 GB RAM, 20 GB storage) running PostgreSQL 18 with `rds.force_ssl=1`. Fits within the AWS 750-hour free tier budget for ap-south-1.
+- **SES Sandbox**: In sandbox mode, emails can only be sent to and from verified identities in ap-south-1. Workflow C enforces an alias rewrite guard so only verified test aliases receive emails, and recipient lists are capped (`DEMO_LIMIT=5`).
+- **ngrok Static Domain**: Free-tier static domain provides a stable webhook URL but carries a 1 GB/month bandwidth limit. Webhook payloads are minimal JSON objects (`{"batch_id":"..."}`, ~50 bytes), consuming less than 1 MB across hundreds of runs. Tunnel is run on-demand via `make tunnel`.
+
 ## Defense questions to rehearse
 
 1. Why not upload through API Gateway?
