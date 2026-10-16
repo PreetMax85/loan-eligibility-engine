@@ -172,6 +172,34 @@ Defense prep. For each decision: what we chose, why, what we rejected, where it 
  creep - one product per URL means 0 valid products leaves no row with the new
  hash, so change-check already forces a re-crawl).
 
+## 20. M4 Workflow B rebuild notes (differed from plan)
+- Why rebuild: M2c B was scoped by `matches.batch_id` (dead column going
+  forward) and answered the webhook synchronously; M4 adds the claim gate
+  (`loaded`->`matching`, losers stop quietly), early 200 `{accepted:true}`
+  so the notifier never waits, bucketed LLM verdicts with a
+  `verdict_cache` read-through, a 50-user agreement sample, and 14-key
+  Final stats. Trigger C ships disabled until C is rebuilt on the same
+  contract; every post-claim node has an error branch to Set failed.
+- CLI import created a same-name duplicate, so the new copy was renamed to
+  `B - loan matching M4` (live id GoqC9qXz276xFOg2, inactive until creds
+  attached) and the repo JSON name synced. Old M2c B stays active on the
+  `loan-match` path until M4 is proven, then it goes.
+- Live credential truth beats the handoff: Postgres nodes take the existing
+  `RDS loan app`, not a new `Loan RDS`. Setup sticky corrected to match.
+  n8n 2.x Publish asks for a version name (`M4 initial import`) - that IS
+  activation.
+- Acceptance, all live on 10k-user batch `1b515425`: 200 in 140ms,
+  `matched` in ~4s, `pairs_total:30000 -> after_stage1:16778 ->
+  new_matches:16778, already_existed:0 -> confirmed_final:16778`.
+  Re-run: accepted at the door, claim stopped it, 0 new rows, stats
+  byte-identical. Wrong secret: 403. Bad uuid: `{accepted:false}`.
+- `conditional_rules` is NULL on all 3 products, so Stage 2 honestly
+  reports zeros (`buckets:0, llm_calls:0, sample_agreement:null`).
+  Known wrinkle: the sample draws post-apply candidates, who by
+  construction have no bucket verdict left, so agreement stays null
+  whenever it runs - recorded, not patched, pending the ARCH reframing
+  decision.
+
 ## Defense questions to rehearse
 
 1. Why not upload through API Gateway?
