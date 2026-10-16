@@ -200,6 +200,39 @@ Defense prep. For each decision: what we chose, why, what we rejected, where it 
   whenever it runs - recorded, not patched, pending the ARCH reframing
   decision.
 
+## 21. M4 Workflow B fix round (differed from plan)
+- Gemini review was half-right: sampling inversion, index pairing, RPM pacing
+  and candidate-stats were real; schema/claim accusations misfired (code
+  already used `llm_verdicts`, `loaded`-only claim is intentional forensics).
+- Live debugging then found 5 more, all root-caused in the pinned 2.43.6
+  image source, never from memory: Wait v1.1 needs `resume: timeInterval`
+  (not v1.0's `afterTimeInterval`); Gemini v1.2 `modelName` must be a plain
+  string (RL object breaks it - proven against live workflow A); Merge does
+  NOT synchronize async branches inside SplitInBatches loops (fires per
+  arrival, proven 14 separate fires) - pairing is now by LLM-echoed key
+  against static Expand maps, mismatch goes null (stays candidate, safe
+  direction); node-level error text lives at item `.error`, invisible to
+  `$json` - Shape error barrier reads it (proven extracting real messages);
+  pg nodes emit `{success:true}`, losing `$json` - Apply nodes use absolute
+  refs, Final input barrier recovers the contract; `queryReplacement` must
+  nest in `options` (top-level dup silently mis-binds).
+- Tail-behind-loop invariant (new): nothing downstream of a loop-back edge
+  except the loop itself - Verdicts done fired per Insert wave (7x tail,
+  9x tally, lucky-correct agreement). Fixed by triggering the tail from
+  loop-done only.
+- `elapsed_ms` redefined ingest-to-matched (anchored `created_at`): the
+  claim anchor proved unmeasurable (209ms on a 120s run, query itself
+  verified correct in psql). End-to-end is the better demo number anyway.
+- Status is last-write-wins (Set failed vs Final race); Final does not clear
+  `error`, so matched-with-503-note is honest forensics, not a lie.
+- Google free-tier 503 flakiness is the operating constraint (4-30 per
+  50-call sample despite 5x/10s retries); cache makes re-runs nearly free.
+  If it blocks the demo, the swap is the model sub-node only (see 22).
+- Proof: scratch TEST product + 4 scratch batches, full green (agreement
+  82.4 persisted, 14 keys, deletes proven), then fully cleaned (590 matches,
+  185 users, 5 batches, 17 verdicts, TEST product). Real data untouched
+  (10k users, 16778 matches, 3 products).
+
 ## Defense questions to rehearse
 
 1. Why not upload through API Gateway?
