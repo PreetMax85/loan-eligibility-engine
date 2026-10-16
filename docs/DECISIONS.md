@@ -125,6 +125,9 @@ Defense prep. For each decision: what we chose, why, what we rejected, where it 
 - Until the SES key lands, B returns 500 AFTER Set matched (C fails at
   Send). `make match` asserts on the poll, not the curl status.
 - TEST products/matches verified then deleted; batch reset to `loaded`.
+- Post-rotation `sls deploy` (49s) pushed the new UPLOAD_SECRET + real tunnel
+  webhook URL; re-verified with a 5-row batch: presign 200, S3 204,
+  `matched|5|5|0`, then deleted the 5 users + batch row (10k intact).
 
 ## Defense questions to rehearse
 
