@@ -1,6 +1,6 @@
 # DECISIONS
 
-Defense prep. For each decision: what we chose, why, what we rejected, where it fails. If asked "why X and not Y", answer from here. Keep this file current. Status: DRAFT until built.
+Design decisions and trade-offs. For each decision: what was chosen, why, what was rejected, where it fails.
 
 ## 1. Python 3.12 for Lambdas
 - Why: faster to debug and more help available than Go. The Lambda code is small, so speed is irrelevant.
@@ -272,15 +272,3 @@ Defense prep. For each decision: what we chose, why, what we rejected, where it 
 - **RDS Sizing (Free Tier)**: `db.t4g.micro` (burstable Arm, 1 GB RAM, 20 GB storage) running PostgreSQL 18 with `rds.force_ssl=1`. Fits within the AWS 750-hour free tier budget for ap-south-1.
 - **SES Sandbox**: In sandbox mode, emails can only be sent to and from verified identities in ap-south-1. Workflow C enforces an alias rewrite guard so only verified test aliases receive emails, and recipient lists are capped (`DEMO_LIMIT=5`).
 - **ngrok Static Domain**: Free-tier static domain provides a stable webhook URL but carries a 1 GB/month bandwidth limit. Webhook payloads are minimal JSON objects (`{"batch_id":"..."}`, ~50 bytes), consuming less than 1 MB across hundreds of runs. Tunnel is run on-demand via `make tunnel`.
-
-## Defense questions to rehearse
-
-1. Why not upload through API Gateway?
-2. Why is email not unique?
-3. What happens if the webhook fires twice?
-4. Why not RDS Proxy? What replaces it?
-5. Where does the LLM run and why not on every pair?
-6. What if the crawled site changes layout?
-7. What if my IP changes or the tunnel dies?
-8. What would you change for production?
-9. How did you limit what the coding agent could do in AWS?

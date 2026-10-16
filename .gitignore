@@ -6,3 +6,4 @@ __pycache__/
 *.pem
 n8n-data/
 /data/users.csv
+INTERVIEW_STUDY_GUIDE.md

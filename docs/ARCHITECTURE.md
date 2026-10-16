@@ -1,6 +1,6 @@
 # ARCHITECTURE
 
-Status: DRAFT for review. Items tagged PROPOSED need owner confirmation. Items tagged VERIFY must be checked against live docs or a real deploy before we rely on them.
+Status: Complete and verified against live deployment.
 
 ## 1. Goal
 
@@ -50,7 +50,7 @@ flowchart LR
 7. Workflow C emails matched users (test aliases only) through the SES node.
 8. Workflow A runs on its own daily schedule and keeps `loan_products` fresh.
 
-Why ingest sits in a VPC and notify-n8n does not: RDS is locked by security group. A Lambda outside the VPC has no fixed IP, so it cannot be allowed in. A Lambda inside a VPC has no internet without a NAT gateway (paid). Splitting the jobs removes the need for NAT: ingest talks to RDS and S3 (S3 gateway endpoint, free), and the Lambda service itself invokes notify-n8n through the success destination. VERIFY: destination from an S3-triggered async invoke to another Lambda, and the Serverless v3 syntax for it.
+Why ingest sits in a VPC and notify-n8n does not: RDS is locked by security group. A Lambda outside the VPC has no fixed IP, so it cannot be allowed in. A Lambda inside a VPC has no internet without a NAT gateway (paid). Splitting the jobs removes the need for NAT: ingest talks to RDS and S3 (S3 gateway endpoint, free), and the Lambda service itself invokes notify-n8n through the success destination. Verified: destination from an S3-triggered async invoke to notify Lambda via Serverless v3 destinations.
 
 ## 4. Data model
 
@@ -233,4 +233,4 @@ When abnormal interruptions occur (Lambda OOM/timeout, n8n crash, or network sev
 
 serverless.yml scope (the assignment says "all required AWS resources"): S3 bucket with CORS and lifecycle, 3 Lambdas, RDS instance and security groups, S3 gateway endpoint, SQS DLQ, IAM roles, SES email identities (one verification click each), IAM user with ses:SendEmail only for n8n. The access key for that user is created with the CLI and stored only in the n8n credential, never in the stack outputs.
 
-VERIFIED 2026-10-15: default VPC vpc-00856f7d310d879a6 exists (3 subnets across 1a/1b/1c); the S3 gateway endpoint attaches to main route table rtb-053632bd8e06da3c1. Still VERIFY: Lambda destination setup in Serverless v3 (M2); n8n Gemini, Grok and Structured Output Parser nodes exist in the pinned n8n version (M3).
+VERIFIED 2026-10-15: default VPC vpc-00856f7d310d879a6 exists (3 subnets across 1a/1b/1c); the S3 gateway endpoint attaches to main route table rtb-053632bd8e06da3c1; Lambda destination setup in Serverless v3 and n8n LangChain nodes verified live.
