@@ -160,6 +160,17 @@ Defense prep. For each decision: what we chose, why, what we rejected, where it 
   are cut by Trim's 20k cap) changed ONLY Axis's hash -> `{sources:3,
   unchanged:2, llm:1, upserted:1}`; probe then reverted. Fixture files keep
   CRLF line endings (a text-mode edit once rewrote a whole file).
+- M3 bug causes (reviewed, kept as defense record): symptom-driven patching
+ (each fix chased the visible error: output-wrapper handled in 3 places,
+ context matched by positional index); hidden stream cardinality (an If-split
+ changes N items to M - joining by index across streams corrupts rows, join by
+ lender key); unguarded LLM JSON ('750+'<300 is false, [].every is true -
+ guard typeof/finite/enum before SQL); SQL set semantics (COALESCE(EXCLUDED.x,0)
+ wipes a stated threshold - preserve with CASE WHEN EXCLUDED.min_income > 0
+ THEN EXCLUDED.min_income ELSE loan_products.min_income END, same for min_age
+ > 18; ANY('{}') matches nobody). Rejected: separate crawl_runs table (scope
+ creep - one product per URL means 0 valid products leaves no row with the new
+ hash, so change-check already forces a re-crawl).
 
 ## Defense questions to rehearse
 

@@ -15,3 +15,10 @@ Take-home: loan eligibility engine. Python 3.12 Lambdas, Serverless Framework v3
   - security and failures: sections 7 and 8
 - Do not read docs/RESEARCH.md or docs/HANDOFF.md unless told.
 - Run, test and deploy commands live in the Makefile (created in milestone 1).
+- Boundary invariants (M3 lesson): untrusted web/LLM input crosses into Postgres
+  only through a strict gateway. Before writing a node, state: (1) cardinality -
+  after every If/split, which items survive and what key joins them downstream
+  (never positional index across streams); (2) domain - empty array means NEVER
+  (ANY('{}') is false for all), null means unknown, 0 means zero; (3) types -
+  guard LLM JSON (typeof, isFinite, enum) before it touches SQL. Fix the broken
+  upstream assumption, never patch the visible error.
