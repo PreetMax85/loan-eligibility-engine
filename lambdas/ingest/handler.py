@@ -6,19 +6,21 @@ import json
 import os
 import re
 import urllib.parse
-
-import boto3
-import psycopg
+import uuid
 
 # Why lazy module-level: connection reused across warm invocations (DECISIONS 6),
 # but re-checked per invoke: RDS drops idle sessions, and a stale handle would
 # fail every warm call after a quiet period. force_ssl comes from M1 params.
+# boto3 and psycopg are imported inside helpers so pure tests can run without them.
 _conn = None
+_s3 = None
 
 
-def _get_conn() -> psycopg.Connection:
+def _get_conn():
     global _conn
     if _conn is None or _conn.closed:
+        import psycopg
+
         if _conn is not None:
             with contextlib.suppress(Exception):  # close is best-effort
                 _conn.close()
@@ -35,7 +37,13 @@ def _get_conn() -> psycopg.Connection:
     return _conn
 
 
-_s3 = boto3.client("s3", region_name=os.environ.get("AWS_REGION", "ap-south-1"))
+def _get_s3():
+    global _s3
+    if _s3 is None:
+        import boto3
+
+        _s3 = boto3.client("s3", region_name=os.environ.get("AWS_REGION", "ap-south-1"))
+    return _s3
 
 MAX_REJECTS = 20  # cap: full reject lists would bloat the stats jsonb
 CHUNK = 64 * 1024  # 64 KB streaming reads; the 50 MB presign cap bounds RAM
@@ -53,14 +61,51 @@ EMPLOYMENT = {
 }
 
 
-def _validate(row: list[str], lineno: int) -> tuple[tuple | None, str | None]:
-    if len(row) != 6:
-        return None, f"line {lineno}: want 6 cols, got {len(row)}"
-    uid, income, credit, age, emp, email = [c.strip() for c in row]
-    try:
-        import uuid as _uuid
+REQUIRED_COLUMNS = {
+    "user_id",
+    "monthly_income",
+    "credit_score",
+    "age",
+    "employment_status",
+    "email",
+}
 
-        _uuid.UUID(uid)
+DEFAULT_COL_MAP = {
+    "user_id": 0,
+    "monthly_income": 1,
+    "credit_score": 2,
+    "age": 3,
+    "employment_status": 4,
+    "email": 5,
+}
+
+
+def parse_header(header: list[str]) -> tuple[dict[str, int] | None, str | None]:
+    # Why header map: data/users.csv includes 'name' and column ordering may vary.
+    # Parsing headers dynamically allows backward compatibility and extra cols.
+    col_map = {col.strip().lower(): idx for idx, col in enumerate(header)}
+    missing = REQUIRED_COLUMNS - col_map.keys()
+    if missing:
+        return None, f"missing required column(s): {', '.join(sorted(missing))}"
+    return col_map, None
+
+
+def validate_row(
+    row: list[str], col_map: dict[str, int], lineno: int
+) -> tuple[tuple | None, str | None]:
+    req_indices = [col_map[c] for c in REQUIRED_COLUMNS]
+    if len(row) <= max(req_indices):
+        return None, f"line {lineno}: want >= {max(req_indices) + 1} cols, got {len(row)}"
+
+    uid = row[col_map["user_id"]].strip()
+    income = row[col_map["monthly_income"]].strip()
+    credit = row[col_map["credit_score"]].strip()
+    age = row[col_map["age"]].strip()
+    emp = row[col_map["employment_status"]].strip()
+    email = row[col_map["email"]].strip()
+
+    try:
+        uuid.UUID(uid)
     except ValueError:
         return None, f"line {lineno}: bad user_id"
     try:
@@ -86,8 +131,20 @@ def _validate(row: list[str], lineno: int) -> tuple[tuple | None, str | None]:
         return None, f"line {lineno}: bad employment_status"
     if not EMAIL_RE.match(email):
         return None, f"line {lineno}: bad email"
-    name = email.split("@")[0]  # placeholder until M2b sends a name column
+
+    name_idx = col_map.get("name")
+    if name_idx is not None and name_idx < len(row) and row[name_idx].strip():
+        name = row[name_idx].strip()
+    else:
+        name = email.split("@")[0]  # placeholder if name column omitted
+
     return (uid, name, email, income_i, credit_i, emp_c, age_i), None
+
+
+def _validate(row: list[str], lineno: int) -> tuple[tuple | None, str | None]:
+    if len(row) != 6:
+        return None, f"line {lineno}: want 6 cols, got {len(row)}"
+    return validate_row(row, DEFAULT_COL_MAP, lineno)
 
 
 def handler(event: dict, context: object) -> dict:
@@ -123,7 +180,7 @@ def handler(event: dict, context: object) -> dict:
         # Why read-then-parse: chunks are streamed off the wire (never one
         # giant read), but rows are parsed from the whole body so a row split
         # across two chunks is never misread. The 50 MB presign cap bounds RAM.
-        obj = _s3.get_object(Bucket=bucket, Key=key)
+        obj = _get_s3().get_object(Bucket=bucket, Key=key)
         stream = obj["Body"]
         parts = []
         while True:
@@ -162,12 +219,20 @@ def handler(event: dict, context: object) -> dict:
 
         try:
             text = b"".join(parts).decode("utf-8", errors="replace")
+            col_map = None
             for row in csv.reader(text.splitlines()):
-                total += 1
-                if total == 1 and row and row[0].strip().lower() == "user_id":
-                    total = 0  # header row, not data
+                if not row or not any(c.strip() for c in row):
                     continue
-                good, err = _validate(row, total)
+                total += 1
+                if total == 1 and any(c.strip().lower() == "user_id" for c in row):
+                    total = 0  # header row, not data
+                    col_map, err = parse_header(row)
+                    if err:
+                        raise ValueError(f"invalid CSV header: {err}")
+                    continue
+                if col_map is None:
+                    col_map = DEFAULT_COL_MAP
+                good, err = validate_row(row, col_map, total)
                 if err:
                     if len(rejects) < MAX_REJECTS:
                         rejects.append(err)
