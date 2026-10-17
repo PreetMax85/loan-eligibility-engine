@@ -5,15 +5,15 @@ export
 AWS_PROFILE ?= loan-engine
 AWS_REGION ?= ap-south-1
 STACK := loan-eligibility-engine-dev
-.PHONY: ui e2e match test demo-reset replay-notify
+.PHONY: ui e2e match test demo-reset replay-notify vpc-info
 # Lazy (=) so targets that don't need AWS never call it. Reads the DbEndpoint stack output.
 DB_HOST = $(shell aws --profile $(AWS_PROFILE) cloudformation describe-stacks --stack-name $(STACK) --region $(AWS_REGION) --query "Stacks[0].Outputs[?OutputKey=='DbEndpoint'].OutputValue" --output text 2>/dev/null)
 
 print: # render resolved serverless.yml without deploying
-	npx serverless@3 print
+	npx --yes serverless@3 print
 
 deploy: # deploy the stack (ask before running)
-	npx serverless@3 deploy
+	npx --yes serverless@3 deploy
 
 up: # start n8n + its metadata db
 	docker compose up -d
@@ -31,7 +31,22 @@ n8n-down: # stop n8n + its metadata db
 	docker compose down
 
 tunnel: # expose local n8n on the static ngrok domain (foreground; Ctrl-C to stop)
-	ngrok http 5678 --url https://fester-tux-swiftly.ngrok-free.dev
+	@[ -n "$$NGROK_DOMAIN" ] || { echo "error: NGROK_DOMAIN is not set in .env"; exit 1; }; \
+	DOMAIN="$$NGROK_DOMAIN"; \
+	case "$$DOMAIN" in http://*|https://*) ;; *) DOMAIN="https://$$DOMAIN";; esac; \
+	ngrok http 5678 --url "$$DOMAIN"
+
+vpc-info: # output default VPC, subnets, and route table in .env format
+	@python3 -c '\
+import json, subprocess;\
+cmd = lambda c: json.loads(subprocess.check_output(c, shell=True));\
+v = cmd("aws --profile $(AWS_PROFILE) --region $(AWS_REGION) ec2 describe-vpcs --filters Name=isDefault,Values=true")["Vpcs"][0]["VpcId"];\
+subs = [s["SubnetId"] for s in sorted(cmd(f"aws --profile $(AWS_PROFILE) --region $(AWS_REGION) ec2 describe-subnets --filters Name=vpc-id,Values={v}")["Subnets"], key=lambda x: x["AvailabilityZone"])[:3]];\
+rt = cmd(f"aws --profile $(AWS_PROFILE) --region $(AWS_REGION) ec2 describe-route-tables --filters Name=vpc-id,Values={v} Name=association.main,Values=true")["RouteTables"][0]["RouteTableId"];\
+print(f"VPC_ID={v}");\
+for i, s in enumerate(subs, 1): print(f"SUBNET_{i}={s}");\
+print(f"ROUTE_TABLE_ID={rt}");\
+'
 
 USERS_CSV ?= data/users.csv
 # Lazy (=) so `make ui` never calls AWS. Same CFN-output pattern as DB_HOST.
