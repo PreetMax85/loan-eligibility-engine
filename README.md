@@ -7,10 +7,10 @@ When a user uploads a CSV:
 2. The presign Lambda returns a scoped S3 presigned POST policy capping file size at 50 MB.
 3. The browser POSTs the CSV directly to S3 without passing bytes through Lambda or API Gateway.
 4. S3 `ObjectCreated` triggers the ingest Lambda asynchronously inside the VPC.
-5. Ingest streams the file, validates rows in Python, and loads them into RDS via streaming COPY.
-6. An async Lambda destination invokes the notify Lambda, which POSTs the batch ID to the n8n webhook.
+5. Ingest reads the S3 CSV in chunks into memory (bounded by the 50 MB upload cap and 512 MB memory), validates rows in Python, and loads them into RDS staging via COPY.
+6. An async Lambda destination invokes the notify Lambda, which POSTs the batch ID to the n8n webhook (notify has no DLQ; recovery is `make replay-notify`).
 7. Workflow B claims the batch, runs Stage 1 SQL matching, and updates batch stats.
-8. Workflow B triggers Workflow C, which selects top matches and emails them via SES to verified aliases.
+8. Workflow B triggers Workflow C on `http://localhost:5678/webhook/loan-notify` inside Docker, which selects top matches and emails them via SES to verified aliases.
 
 ## Architecture
 
@@ -86,7 +86,7 @@ flowchart TD
 │   ├── hdfc-personal-loan.html
 │   └── icici-personal-loan.html
 ├── tests/
-│   └── test_ingest_validate.py  # 16 pure unit tests for header and row validation
+│   └── test_ingest_validate.py  # 20 pure unit tests for header and row validation
 └── ui/
     └── index.html           # Local static upload UI
 ```
@@ -120,7 +120,9 @@ Key variables required in `.env`:
 - `UPLOAD_SECRET`: random token for presign Lambda header authentication.
 - `N8N_ENCRYPTION_KEY`: random 32-character key for n8n credential encryption.
 - `N8N_WEBHOOK_SECRET`: shared secret for n8n webhook header `X-Webhook-Secret`.
-- `NGROK_DOMAIN`: your static ngrok domain (e.g. `your-domain.ngrok-free.dev`).
+- `NGROK_DOMAIN`: your static ngrok domain (e.g. `your-domain.ngrok-free.dev` or `https://your-domain.ngrok-free.dev`).
+- `VPC_ID`, `SUBNET_1`, `SUBNET_2`, `SUBNET_3`, `ROUTE_TABLE_ID`: default VPC parameters (run `make vpc-info` to query).
+- `N8N_DB_VOLUME`: name of Docker volume for n8n metadata (defaults to `n8n-metadata-db`).
 
 ### 3. Deploy AWS Infrastructure
 Install Node dependencies and deploy the stack:
@@ -128,7 +130,7 @@ Install Node dependencies and deploy the stack:
 npm ci
 make deploy
 ```
-Copy `DbEndpoint` and `PresignUrl` from CloudFormation outputs into `.env` (`DB_HOST=<DbEndpoint>`, `DB_PORT=5432`, `DB_NAME=loanapp`, `DB_USER=loanadmin`).
+Copy `DbEndpoint` and `PresignUrl` from CloudFormation outputs into `.env` (`DB_HOST=<DbEndpoint>`, `DB_PORT=5432`, `DB_NAME=loanapp`, `DB_USER=loanadmin`). Update `window.CONFIG.presignUrl` in `ui/index.html` with your deployed `PresignUrl`.
 
 ### 4. Initialize Database Schema
 Apply `db/schema.sql` to RDS over SSL:
@@ -136,11 +138,12 @@ Apply `db/schema.sql` to RDS over SSL:
 make db-schema
 ```
 
-### 5. SES Verification
+### 5. SES Verification & IAM Setup
+The SES-only IAM user (`loan-engine-n8n-ses`) and the SES identities are created manually in the AWS console, because identity verification requires clicking a verification link sent by email, and the deployment agent's scoped IAM role cannot create IAM users or mint access keys.
 1. Open the Amazon SES console in `ap-south-1`.
 2. Verify your sender email address.
 3. In sandbox mode, verify your test recipient email addresses or aliases.
-4. Create an IAM user `loan-engine-n8n-ses` with `ses:SendEmail` permission only, and mint access keys.
+4. In the IAM console, create an IAM user `loan-engine-n8n-ses` with `ses:SendEmail` permission only, and mint access keys.
 
 ### 6. Start n8n and ngrok Tunnel
 Start the local n8n container and expose the webhook port:
@@ -194,8 +197,8 @@ Expected live result:
 ### Ingestion Pipeline
 - Presigned POST straight to S3: Lambda never buffers file bytes. This avoids the 6 MB Lambda payload limit and the 10 MB API Gateway limit.
 - POST policy: Enforces key `uploads/{batch_id}.csv`, `Content-Type: text/csv`, and a 50 MB size ceiling with a 15-minute expiration.
-- Streaming COPY: Ingest streams bytes in chunks, handles newline carryovers across buffers, validates rows in pure Python, and writes into a temporary staging table via binary `COPY users_staging FROM STDIN`.
-- Set-based upsert: `INSERT INTO users ... SELECT ... FROM users_staging ON CONFLICT (user_id) DO UPDATE ...`. User re-uploads update `upload_batch_id`.
+- Buffered Ingest + COPY: Ingest reads chunks off the wire into memory (bounded by the 50 MB presign cap and 512 MB Lambda memory), validates rows in pure Python, and writes into a temporary staging table via `COPY stg_users FROM STDIN`. True streaming without in-memory buffering is the production scale path.
+- Set-based upsert: `INSERT INTO users ... SELECT ... FROM stg_users ON CONFLICT (user_id) DO UPDATE ...`. User re-uploads update `upload_batch_id`.
 - Idempotency: `upload_batches` tracks batch status (`loading`, `loaded`, `matching`, `matched`, `notified`, `failed`). Redelivered S3 events exit quietly.
 - Why not API Gateway: API Gateway adds unnecessary cost, enforces a 10 MB limit, and requires buffering payloads in memory.
 
@@ -204,7 +207,7 @@ Expected live result:
 | Workflow | Node Count | Key Nodes | Responsibility |
 |---|---|---|---|
 | A: Loan Discovery | 26 regular, 8 stickies | Schedule, Fetch page, Trim page, Hash, Check change, Gemini Chain, Validate products, Upsert products | Daily crawl of bank sites, change detection, schema extraction, validation, upsert |
-| B: Matching Pipeline | 48 regular, 5 stickies | Webhook, Validate batch, Respond accepted, Claim batch, Stage 1 SQL, Cache hits, Bucket loop, Final gate, Trigger C | Idempotent claim, set-based matching, Stage 2 LLM bucketing, audit stats, trigger C |
+| B: Matching Pipeline | 48 regular, 5 stickies | Webhook, Validate batch, Respond accepted, Claim batch, Stage 1 SQL, Cache hits, Bucket loop, Final gate, Trigger C | Idempotent claim, set-based matching, Stage 2 LLM bucketing, audit stats, trigger C (calls http://localhost:5678/webhook/loan-notify inside Docker) |
 | C: Notification Delivery | 22 regular, 5 stickies | Webhook, Respond accepted, Claim batch, Select recipients, Build emails, Guard aliases, Send via SES, Mark notified | Select top-3 matches, cap to DEMO_LIMIT, rewrite to verified aliases, send SES email |
 
 ### Crawling Strategy
@@ -255,14 +258,14 @@ Cost comparison:
 - Pipeline approach: Stage 1 SQL eliminates 13,222 non-qualifying pairs in under 1 second at $0 LLM cost. Stage 2 caches verdicts by bucket, keeping LLM calls to zero for standard products and under 60 calls for products with conditional rules.
 
 ### Security Controls
-- Secrets management: No credentials committed to git. `.env` is gitignored. Sensitive variables are injected via environment variables at deploy time.
+- Secrets management: No credentials committed to git. `.env` is gitignored. Sensitive variables are injected via `${env:}` environment variables at deploy time.
 - Presigned POST conditions: Restricted to `uploads/{batch_id}.csv`, content type `text/csv`, and 50 MB maximum length.
 - Header authentication: Shared secret header `x-api-key` on presign Lambda Function URL; `X-Webhook-Secret` on n8n webhooks.
 - SES sandbox alias guard: Guard aliases node strictly enforces recipient rewriting to verified `ALIAS_LOCAL+tag@gmail.com` addresses. Any attempt to email a raw CSV address aborts execution.
 - Scoped IAM permissions: `PresignRole` permits `s3:PutObject` under `uploads/*` only. `IngestRole` permits `s3:GetObject`, `sqs:SendMessage` to DLQ, and `lambda:InvokeFunction` to notify. `NotifyRole` permits CloudWatch logging only. `loan-engine-n8n-ses` permits `ses:SendEmail` only.
 
 ### Failure Handling
-- SQS DLQ: `loan-eligibility-engine-dev-IngestDlq` catches failed S3 ingest events after Lambda retry exhaustion. Message retention is 14 days.
+- SQS DLQ: `loan-eligibility-engine-dev-IngestDlq` catches failed S3 ingest events after Lambda retry exhaustion. Message retention is 14 days. Notify Lambda has no failure destination/DLQ; failed webhook calls exhaust retries to CloudWatch logs and are recovered via `make replay-notify BATCH=<uuid>`.
 - Webhook failure recovery: If n8n or the ngrok tunnel is down when ingest completes, replay the notification using:
   ```bash
   make replay-notify BATCH=<uuid>
@@ -292,7 +295,7 @@ Run unit tests:
 ```bash
 make test
 ```
-Result: 16/16 pure ingest validation unit tests passed in 0.02s. Tests cover header parsing, column reordering, unmapped columns, bad UUIDs, non-positive income, credit score bounds, age bounds, employment status normalization, email formatting, and column count guards.
+Result: 20/20 pure ingest and presign unit tests passed in 0.04s. Tests cover header parsing with BOM, quoted fields with commas or newlines, column reordering, unmapped columns, bad UUIDs, non-positive income, credit score bounds, age bounds, employment status normalization, email formatting, column count guards, and presign fail-closed auth.
 
 Integration test:
 ```bash
@@ -302,17 +305,20 @@ Executes the presign request, uploads `data/users.csv`, and polls `upload_batche
 
 Static analysis and security audits:
 - `ruff check .`: All checks passed, 0 lint errors.
-- `bandit -r lambdas/`: 0 security issues identified across 304 lines of Lambda code.
+- `bandit -r lambdas/`: 0 security issues identified across 315 lines of Lambda code.
 - `pip-audit`: No known vulnerabilities found in installed dependencies.
 - `gitleaks detect --source . -v`: 44 commits scanned on `main`, 0 leaks found.
 
-## Known Limitations and Production Roadmap
+## Known Limitations
 
-- Private RDS: Move RDS into private subnets without public IP addresses. Administrative access would use AWS SSM Session Manager port forwarding.
-- n8n Queue Mode: Single-instance Docker Compose setup is appropriate for evaluation. In production, run n8n in queue mode backed by Redis with separate worker nodes.
-- SQS Buffer: Insert an SQS queue between S3 and the ingest Lambda to buffer upload bursts and protect database connection limits.
-- Multipart Upload: Implement S3 multipart presigned uploads for files larger than 50 MB to allow resilient pause and resume.
-- Secrets Manager: Migrate `.env` variables and n8n credentials to AWS Secrets Manager with automatic rotation.
+- **Stuck-batch recovery after crash**: If an ingest Lambda execution crashes mid-load, the batch status remains `loading`. Retried events treat it as already processing, requiring manual recovery SQL (`UPDATE upload_batches SET status = 'failed' WHERE batch_id = '...'`) before re-upload.
+- **Workflow C status stamping**: Workflow C claims the batch and marks status `notified` at the beginning of the run. A downstream failure (e.g., SES failure) leaves the batch marked `notified` or flips to `failed`; re-running requires resetting status to `matched`.
+- **Crawler product deactivation**: Workflow A autonomously discovers and updates active products, but does not deactivate or prune obsolete products if a lender removes a loan offering (`is_active` remains `true`).
+- **Stage 2 LLM bucketing path**: Evaluates products only when `conditional_rules` is non-null. For the crawled bank websites, all eligibility criteria were captured in relational columns, meaning Stage 2 exercised zero pairs in live runs.
+- **Lambda concurrency**: Concurrency is unreserved because the AWS account concurrency ceiling is 10. Operations rely on single-flight execution.
+- **Presign Function URL authorization**: Uses an application-level header check (`x-api-key`) with constant-time `hmac.compare_digest` rather than IAM SigV4 or Cognito user pool authorization.
+- **In-memory buffering during ingest**: File bytes are buffered in Lambda memory up to the 50 MB presign cap before parsing; full streaming without memory buffering is the production scale path.
+- **Notify Lambda DLQ**: The notify Lambda has no dead-letter queue or failure destination; failed webhook deliveries exhaust retries to CloudWatch logs and require replay via `make replay-notify`.
 
 ## Use of AI Coding Tools
 

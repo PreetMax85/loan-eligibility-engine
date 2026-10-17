@@ -45,12 +45,12 @@ def handler(event: dict, context: object) -> dict:
     batch_id = _batch_id(event)
     url = os.environ["N8N_WEBHOOK_URL"]
     secret = os.environ["N8N_WEBHOOK_SECRET"]
-    # Why one retry: covers a tunnel cold-start blip; persistent failure must
-    # raise so the DLQ catches it (ARCHITECTURE section 8).
+    # Why one retry: covers a tunnel cold-start blip; persistent failure raises
+    # to CloudWatch (notify has no DLQ; recovery is make replay-notify).
     try:
         _post_once(url, secret, batch_id)
     except Exception:  # noqa: BLE001
         # Why retry on any error: tunnel blips raise URLError, HTTP 5xx raises
-        # RuntimeError; second failure propagates to the DLQ.
+        # RuntimeError; second failure exhausts retries to CloudWatch.
         _post_once(url, secret, batch_id)
     return {"batch_id": batch_id, "notified": True}

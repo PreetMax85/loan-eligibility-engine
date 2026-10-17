@@ -44,9 +44,9 @@ flowchart LR
 1. UI calls presign Lambda (shared-secret header). It generates batch_id (UUID) and returns a presigned POST for key `uploads/{batch_id}.csv`. Policy conditions: key fixed, content-type text/csv, content-length-range (cap 50 MB), expiry 15 min.
 2. Browser POSTs the file straight to S3. No bytes pass through Lambda or API Gateway (avoids the 6 MB / 10 MB limits).
 3. S3 ObjectCreated (prefix `uploads/`, suffix `.csv`) invokes ingest asynchronously.
-4. ingest claims the batch, streams the object in byte chunks (newline carry so rows never split), validates each row, COPYs good rows into a temp staging table, upserts into `users` with the batch_id, updates `upload_batches`. Returns `{batch_id, loaded, rejected}`.
-5. On success, Lambda destinations invoke notify-n8n with that result. It POSTs `{batch_id}` to the n8n webhook with a header secret.
-6. Workflow B matches users of that batch. When done it triggers Workflow C.
+4. ingest claims the batch, reads chunks off the wire into memory (bounded by the 50 MB presign cap and 512 MB Lambda memory), validates each row in Python, COPYs good rows into a temp staging table (`stg_users`), upserts into `users` with the batch_id, updates `upload_batches`. Returns `{batch_id, loaded, rejected}`. True streaming without in-memory buffering is the production scale path.
+5. On success, Lambda destinations invoke notify-n8n with that result. It POSTs `{batch_id}` to the n8n webhook with a header secret (notify has no DLQ; recovery is `make replay-notify`).
+6. Workflow B matches users of that batch. When done it triggers Workflow C on `http://localhost:5678/webhook/loan-notify` directly inside Docker.
 7. Workflow C emails matched users (test aliases only) through the SES node.
 8. Workflow A runs on its own daily schedule and keeps `loan_products` fresh.
 
@@ -179,7 +179,7 @@ Workflow C, notify: read confirmed, un-notified matches for the batch, top TOP_N
 | Fake webhook calls to n8n | Header auth secret, n8n Webhook node |
 | n8n editor exposed by tunnel | n8n owner login on, tunnel stopped after demo |
 | DB exposed | SSL forced, SG allows only my IP and the ingest Lambda SG |
-| Secrets | Deploy-time `${ssm:...}` into Lambda env, never in repo. IAM user for n8n limited to ses:SendEmail |
+| Secrets | Deploy-time `${env:...}` into Lambda env, never in repo. IAM user for n8n created in console with ses:SendEmail only |
 | Malformed or hostile CSV | Per-row validation, rejected rows counted, row cap, size cap, UTF-8 check |
 
 Prod path: private RDS + SSM port forwarding, RDS Proxy, Cognito, queue between S3 and ingest.
@@ -189,7 +189,7 @@ Prod path: private RDS + SSM port forwarding, RDS Proxy, Cognito, queue between 
 | What breaks | Effect | Handling |
 |---|---|---|
 | S3 event delivered twice or Lambda retries | Duplicate load | Batch claim checks status: `loading`/`loaded` exits quiet (redelivery), `failed` reprocesses (retry). Upsert is idempotent |
-| n8n or tunnel is down | Webhook fails | Lambda retries, fails in CloudWatch. Batch stays `loaded`. Replay with `make replay-notify BATCH=<uuid>` |
+| n8n or tunnel is down | Webhook fails | Notify has no DLQ; Lambda retries, fails to CloudWatch. Batch stays `loaded`. Replay with `make replay-notify BATCH=<uuid>` |
 | Webhook delivered twice | Duplicate matches | UNIQUE (user_id, product_id), DO NOTHING |
 | Home IP changes | n8n cannot reach RDS | Update the SG rule. Checklist item before demo |
 | Tunnel URL changes (quick tunnels) | Lambda posts to dead URL | Static domain (D2) or update Lambda env |
@@ -231,6 +231,6 @@ When abnormal interruptions occur (Lambda OOM/timeout, n8n crash, or network sev
 - D5 LLM in n8n: DECIDED for testing. Gemini free-tier API key through the n8n Gemini chat model node. Swap the model sub-node to xAI Grok on rate limits. Claude later if needed. Google AI Pro does not include API credits.
 - D6 UI: local static page. DECIDED.
 
-serverless.yml scope (the assignment says "all required AWS resources"): S3 bucket with CORS and lifecycle, 3 Lambdas, RDS instance and security groups, S3 gateway endpoint, SQS DLQ, IAM roles, SES email identities (one verification click each), IAM user with ses:SendEmail only for n8n. The access key for that user is created with the CLI and stored only in the n8n credential, never in the stack outputs.
+serverless.yml scope: S3 bucket with CORS and lifecycle, 3 Lambdas, RDS instance and security groups, S3 gateway endpoint, SQS DLQ, and IAM roles. Note: SES email identities and the `loan-engine-n8n-ses` IAM user are created manually in the AWS console, because SES verification requires clicking an emailed verification link and the deployment agent's scoped IAM permissions cannot create IAM users or access keys.
 
 VERIFIED 2026-10-15: default VPC vpc-00856f7d310d879a6 exists (3 subnets across 1a/1b/1c); the S3 gateway endpoint attaches to main route table rtb-053632bd8e06da3c1; Lambda destination setup in Serverless v3 and n8n LangChain nodes verified live.

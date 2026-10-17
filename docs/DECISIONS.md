@@ -33,7 +33,7 @@ Design decisions and trade-offs. For each decision: what was chosen, why, what w
 - Fails when: my home IP changes. Fix: update the SG rule. Many concurrent Lambdas could exhaust connections, so: pool of 1 to 2 outside the handler, reserved concurrency cap.
 
 ## 7. psycopg 3, COPY into a staging table, then upsert
-- Why: COPY is the fastest bulk path in Postgres. Staging lets us upsert on `user_id` safely.
+- Why: COPY is the fastest bulk path in Postgres. S3 bytes are read in chunks into memory (bounded by the 50 MB presign cap and 512 MB memory), validated in Python, and loaded into staging. True streaming without buffering is the production scale path.
 - Rejected: row-by-row inserts (slow). pg8000 (fine, slower bulk).
 - Fails when: rows violate a constraint inside COPY. We validate in Python first and count rejects.
 
@@ -102,7 +102,7 @@ Design decisions and trade-offs. For each decision: what was chosen, why, what w
   destination, so its retries exhaust and drop).
 
 ## 18. M2c matching + notify notes (differed from plan)
-- B calls C over the public tunnel URL (HTTP Request node), not
+- B calls C over http://localhost:5678/webhook/loan-notify inside the Docker container (HTTP Request node), not
   Execute Workflow: cross-workflow node only runs same-workflow subsheets.
   Same header-auth credential reused, so no secret in the repo JSON.
 - Repo JSONs are credential-id-free by design (importable anywhere);
@@ -270,5 +270,15 @@ Design decisions and trade-offs. For each decision: what was chosen, why, what w
 - **Lambda Concurrency & Account Limits**: Account concurrency limit is capped at 10. In AWS, setting `reservedConcurrency` requires at least 10 unreserved concurrent executions to remain across the entire account. Setting ANY reservation on an account with a limit of 10 causes deployment failure (`UnreservedConcurrentExecutions cannot be less than 10`). Concurrency is handled operationally: demo uploads are single-flight (one batch at a time), which avoids concurrency spikes. Prod path: request a quota increase and set reserved concurrency plus an SQS buffer.
 - **Single DB Connection per Container**: Ingest Lambda maintains a single module-level connection per warm container (`autocommit=True`, SSL forced). A stale handle check reconnects if RDS drops idle sessions. This keeps Postgres connections minimal without needing a paid RDS Proxy ($15+/mo).
 - **RDS Sizing (Free Tier)**: `db.t4g.micro` (burstable Arm, 1 GB RAM, 20 GB storage) running PostgreSQL 18 with `rds.force_ssl=1`. Fits within the AWS 750-hour free tier budget for ap-south-1.
-- **SES Sandbox**: In sandbox mode, emails can only be sent to and from verified identities in ap-south-1. Workflow C enforces an alias rewrite guard so only verified test aliases receive emails, and recipient lists are capped (`DEMO_LIMIT=5`).
+- **SES Sandbox**: In sandbox mode, emails can only be sent to and from verified identities in ap-south-1. Workflow C enforces an alias rewrite guard so only verified test aliases receive emails, and recipient lists are capped (`DEMO_LIMIT=2`).
 - **ngrok Static Domain**: Free-tier static domain provides a stable webhook URL but carries a 1 GB/month bandwidth limit. Webhook payloads are minimal JSON objects (`{"batch_id":"..."}`, ~50 bytes), consuming less than 1 MB across hundreds of runs. Tunnel is run on-demand via `make tunnel`.
+
+## 25. Known limitations
+- **Stuck-batch recovery after crash**: If an ingest Lambda execution crashes mid-load, the batch status remains `loading`. Retried events treat it as already processing, requiring manual recovery SQL (`UPDATE upload_batches SET status = 'failed' WHERE batch_id = '...'`) before re-upload.
+- **Workflow C status stamping**: Workflow C claims the batch and marks status `notified` at the beginning of the run. A downstream failure (e.g., SES failure) leaves the batch marked `notified` or flips to `failed`; re-running requires resetting status to `matched`.
+- **Crawler product deactivation**: Workflow A autonomously discovers and updates active products, but does not deactivate or prune obsolete products if a lender removes a loan offering (`is_active` remains `true`).
+- **Stage 2 LLM bucketing path**: Evaluates products only when `conditional_rules` is non-null. For the crawled bank websites, all eligibility criteria were captured in relational columns, meaning Stage 2 exercised zero pairs in live runs.
+- **Lambda concurrency**: Concurrency is unreserved because the AWS account concurrency ceiling is 10. Operations rely on single-flight execution.
+- **Presign Function URL authorization**: Uses an application-level header check (`x-api-key`) with constant-time `hmac.compare_digest` rather than IAM SigV4 or Cognito user pool authorization.
+- **In-memory buffering during ingest**: File bytes are buffered in Lambda memory up to the 50 MB presign cap before parsing; full streaming without memory buffering is the production scale path.
+- **Notify Lambda DLQ**: The notify Lambda has no dead-letter queue or failure destination; failed webhook deliveries exhaust retries to CloudWatch logs and require replay via `make replay-notify`.
