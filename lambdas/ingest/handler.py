@@ -2,6 +2,7 @@
 
 import contextlib
 import csv
+import io
 import json
 import os
 import re
@@ -83,7 +84,7 @@ DEFAULT_COL_MAP = {
 def parse_header(header: list[str]) -> tuple[dict[str, int] | None, str | None]:
     # Why header map: data/users.csv includes 'name' and column ordering may vary.
     # Parsing headers dynamically allows backward compatibility and extra cols.
-    col_map = {col.strip().lower(): idx for idx, col in enumerate(header)}
+    col_map = {col.strip().lower().lstrip("\ufeff"): idx for idx, col in enumerate(header)}
     missing = REQUIRED_COLUMNS - col_map.keys()
     if missing:
         return None, f"missing required column(s): {', '.join(sorted(missing))}"
@@ -218,9 +219,9 @@ def handler(event: dict, context: object) -> dict:
             pending.clear()
 
         try:
-            text = b"".join(parts).decode("utf-8", errors="replace")
+            text = b"".join(parts).decode("utf-8-sig", errors="replace")
             col_map = None
-            for row in csv.reader(text.splitlines()):
+            for row in csv.reader(io.StringIO(text)):
                 if not row or not any(c.strip() for c in row):
                     continue
                 total += 1

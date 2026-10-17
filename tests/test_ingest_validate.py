@@ -1,4 +1,7 @@
-"""Pure unit tests for ingest CSV header mapping and row validation."""
+import csv
+import io
+
+import pytest
 
 from lambdas.ingest.handler import (
     DEFAULT_COL_MAP,
@@ -155,3 +158,71 @@ def test_legacy_validate_wrapper() -> None:
     res_bad, err_bad = _validate(row[:5], 13)
     assert res_bad is None
     assert "want 6 cols" in err_bad
+
+
+def test_parse_header_with_bom() -> None:
+    raw = "\ufeffuser_id,monthly_income,credit_score,age,employment_status,email\n"
+    header = next(csv.reader(io.StringIO(raw)))
+    col_map, err = parse_header(header)
+    assert err is None
+    assert col_map is not None
+    assert col_map["user_id"] == 0
+
+
+def test_csv_reader_quoted_field_with_comma() -> None:
+    csv_text = f'{VALID_UID},"Doe, John",john@example.com,50000,750,salaried,30\n'
+    row = next(csv.reader(io.StringIO(csv_text)))
+    col_map = {
+        "user_id": 0,
+        "name": 1,
+        "email": 2,
+        "monthly_income": 3,
+        "credit_score": 4,
+        "employment_status": 5,
+        "age": 6,
+    }
+    res, err = validate_row(row, col_map, 1)
+    assert err is None
+    assert res is not None
+    assert res[1] == "Doe, John"
+
+
+def test_csv_reader_quoted_field_with_newline() -> None:
+    csv_text = f'{VALID_UID},"John\nDoe",john@example.com,50000,750,salaried,30\n'
+    row = next(csv.reader(io.StringIO(csv_text)))
+    col_map = {
+        "user_id": 0,
+        "name": 1,
+        "email": 2,
+        "monthly_income": 3,
+        "credit_score": 4,
+        "employment_status": 5,
+        "age": 6,
+    }
+    res, err = validate_row(row, col_map, 1)
+    assert err is None
+    assert res is not None
+    assert res[1] == "John\nDoe"
+
+
+def test_presign_auth_missing_or_invalid_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    from lambdas.presign.handler import handler as presign_handler
+
+    # Case 1: UPLOAD_SECRET unset
+    monkeypatch.delenv("UPLOAD_SECRET", raising=False)
+    res = presign_handler({"headers": {"x-api-key": "some_token"}}, None)
+    assert res["statusCode"] == 401
+
+    # Case 2: UPLOAD_SECRET is empty string
+    monkeypatch.setenv("UPLOAD_SECRET", "")
+    res = presign_handler({"headers": {"x-api-key": ""}}, None)
+    assert res["statusCode"] == 401
+
+    # Case 3: UPLOAD_SECRET set, wrong key provided
+    monkeypatch.setenv("UPLOAD_SECRET", "correct_secret")
+    res = presign_handler({"headers": {"x-api-key": "wrong_secret"}}, None)
+    assert res["statusCode"] == 401
+
+    # Case 4: UPLOAD_SECRET set, missing header
+    res = presign_handler({"headers": {}}, None)
+    assert res["statusCode"] == 401
