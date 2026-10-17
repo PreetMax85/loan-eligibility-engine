@@ -75,9 +75,9 @@ functions:
       securityGroupIds:
         - !Ref LambdaSecurityGroup
       subnetIds:
-        - subnet-01191b47e21230250 # default VPC, ap-south-1a
-        - subnet-01743ea2e354b4a44 # default VPC, ap-south-1b
-        - subnet-0b6f417de53c61b90 # default VPC, ap-south-1c
+        - ${env:SUBNET_1}
+        - ${env:SUBNET_2}
+        - ${env:SUBNET_3}
     # Why destinations: S3 invokes async; onSuccess chains notify without NAT,
     # onFailure parks the event in SQS (ARCHITECTURE 3, DECISIONS 5).
     # VERIFY: v3 syntax is onSuccess:<fn-name>, onFailure:{type, arn} (Context7).
@@ -202,14 +202,14 @@ resources:
       Properties:
         DBSubnetGroupDescription: Default VPC subnets for loan RDS
         SubnetIds:
-          - subnet-01191b47e21230250 # default VPC, ap-south-1a
-          - subnet-01743ea2e354b4a44 # default VPC, ap-south-1b
-          - subnet-0b6f417de53c61b90 # default VPC, ap-south-1c
+          - ${env:SUBNET_1}
+          - ${env:SUBNET_2}
+          - ${env:SUBNET_3}
     DbSecurityGroup:
       Type: AWS::EC2::SecurityGroup
       Properties:
         GroupDescription: RDS access for loan engine
-        VpcId: vpc-00856f7d310d879a6 # default VPC
+        VpcId: ${env:VPC_ID}
         SecurityGroupIngress:
           - IpProtocol: tcp
             FromPort: 5432
@@ -313,7 +313,7 @@ resources:
       Type: AWS::EC2::SecurityGroup
       Properties:
         GroupDescription: ingest Lambda ENIs talking to RDS + S3 endpoint
-        VpcId: vpc-00856f7d310d879a6 # default VPC, same as RDS
+        VpcId: ${env:VPC_ID} # default VPC, same as RDS
 
     DbIngressFromLambda:
       Type: AWS::EC2::SecurityGroupIngress
@@ -329,11 +329,10 @@ resources:
       Type: AWS::EC2::VPCEndpoint
       Properties:
         # Why gateway, not NAT: free private road from VPC to S3 (DECISIONS 5).
-        # VERIFY: route table rtb-053632bd8e06da3c1 is the default VPC main table.
         ServiceName: com.amazonaws.ap-south-1.s3
-        VpcId: vpc-00856f7d310d879a6
+        VpcId: ${env:VPC_ID}
         RouteTableIds:
-          - rtb-053632bd8e06da3c1
+          - ${env:ROUTE_TABLE_ID}
 
   Outputs:
     DbEndpoint:

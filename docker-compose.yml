@@ -43,5 +43,4 @@ services:
 
 volumes:
   n8n-metadata-db:
-    name: bccc5a0abff0b61783c48917f5d18f0f5621897b04bce884bd93f3feaf35c0e5
-    external: true
+    name: ${N8N_DB_VOLUME:-n8n-metadata-db}
